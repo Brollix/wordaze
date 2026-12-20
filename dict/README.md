@@ -1,25 +1,25 @@
-# Dictionary
+# Diccionario
 
-`words.txt.gz` holds every valid word, one per line, in uppercase and without accents (Ñ is kept). `tools/build-dict.js` builds it from:
+`words.txt.gz` tiene todas las palabras válidas, una por línea, en mayúsculas y sin tildes (la Ñ se mantiene). Lo arma `tools/build-dict.js` a partir de:
 
-| File | Contents |
+| Archivo | Qué tiene |
 | --- | --- |
-| `source/` | Spanish Hunspell dictionaries for Spain (`es`) and Argentina (`es-AR`), unmodified |
-| `add.txt` | Words missing from those dictionaries |
-| `remove.txt` | Abbreviations, acronyms and prefixes to leave out |
+| `source/` | Los diccionarios Hunspell de español de España (`es`) y Argentina (`es-AR`), sin cambios |
+| `add.txt` | Palabras que les faltan a esos diccionarios |
+| `remove.txt` | Abreviaturas, siglas y prefijos que quedan afuera |
 
-The script expands the Hunspell affix rules and adds *voseo* forms, attached pronouns and regular diminutives.
+El script expande las reglas de afijos de Hunspell y agrega las formas del voseo, los pronombres pegados y los diminutivos regulares.
 
-## Bot levels
+## Niveles de los bots
 
-`levels.txt.gz` holds the words the bots know at each level: 3,000, 8,000 or 20,000 dictionary entries, with all their forms. An adult uses some 6,000 to 10,000 words and understands some 15,000 to 30,000. `tools/build-levels.js` ranks the entries by how often their forms appear in Spanish film and TV subtitles, using the word counts in [hermitdave/FrequencyWords](https://github.com/hermitdave/FrequencyWords) (`content/2018/es/es_full.txt`, from OpenSubtitles). That list is not kept here: download it and pass its path to the script.
+`levels.txt.gz` tiene las palabras que conocen los bots en cada nivel: 3.000, 8.000 o 20.000 entradas del diccionario, con todas sus formas. Un adulto usa unas 6.000 a 10.000 palabras y entiende unas 15.000 a 30.000. `tools/build-levels.js` ordena las entradas según cuánto aparecen sus formas en subtítulos de películas y series en castellano, con los conteos de [hermitdave/FrequencyWords](https://github.com/hermitdave/FrequencyWords) (`content/2018/es/es_full.txt`, de OpenSubtitles). Esa lista no se guarda acá: bajala y pasale su ruta al script.
 
-## Credits and license
+## Créditos y licencia
 
-The files in `source/` are version 2.8 of the Spanish spell-checking dictionary for LibreOffice and Apache OpenOffice, created by Santiago Bosio and [many contributors](source/es.license). They were taken from [wooorm/dictionaries](https://github.com/wooorm/dictionaries).
+Los archivos de `source/` son la versión 2.8 del diccionario de español para el corrector de LibreOffice y Apache OpenOffice, creado por Santiago Bosio y [muchos colaboradores](source/es.license). Se tomaron de [wooorm/dictionaries](https://github.com/wooorm/dictionaries).
 
-They are offered under a choice of three licenses: [GPL 3.0](https://www.gnu.org/licenses/gpl-3.0.html) or later, [LGPL 3.0](https://www.gnu.org/licenses/lgpl-3.0.html) or later, or [MPL 1.1](https://www.mozilla.org/en-US/MPL/1.1/) or later. The original notices are in `source/es.license` and `source/es-AR.license`.
+Se ofrecen bajo tres licencias, a elección: [GPL 3.0](https://www.gnu.org/licenses/gpl-3.0.html) o posterior, [LGPL 3.0](https://www.gnu.org/licenses/lgpl-3.0.html) o posterior, o [MPL 1.1](https://www.mozilla.org/en-US/MPL/1.1/) o posterior. Los avisos originales están en `source/es.license` y `source/es-AR.license`.
 
-`words.txt.gz` is derived from them and is available under the same three licenses.
+`words.txt.gz` deriva de ellos y está disponible bajo las mismas tres licencias.
 
-`levels.txt.gz` is also derived from the FrequencyWords counts by Hermit Dave, which are under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), so it is offered under CC BY-SA 4.0 as well.
+`levels.txt.gz` deriva además de los conteos de FrequencyWords de Hermit Dave, que están bajo [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), así que también se ofrece bajo CC BY-SA 4.0.
