@@ -1,4 +1,4 @@
-// Plays bot games on a real server with the "Poderes" option on, to tune prices, levels and ⚡ squares.
+// Plays bot games on a real server with the powers option on, to tune prices, levels and ⚡ squares.
 // The numbers in POWERS, LEVELS and the ⚡ squares (public/game.js) come from here.
 // Usage: node tools/simulate-powers.js [games per size]
 'use strict';

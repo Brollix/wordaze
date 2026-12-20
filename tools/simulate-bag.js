@@ -1,5 +1,5 @@
 // Plays games between bots to measure how many tiles it takes to reach a target score.
-// The constants in bagTiles and roundsFor (public/game.js) come from here.   Usage: node tools/simulate-bag.js [games]
+// The constants in bagTiles and roundsFor (public/game.js) come from here.   Usage: node tools/simulate-bag.js [games] [es|en]
 'use strict';
 const fs = require('fs');
 const path = require('path');
@@ -7,7 +7,8 @@ const zlib = require('zlib');
 const G = require('../public/game.js');
 
 const GAMES = +process.argv[2] || 100;
-const WORDS = zlib.gunzipSync(fs.readFileSync(path.join(__dirname, '..', 'dict', 'words.txt.gz'))).toString('utf8').split('\n').filter((w) => w.length > 1);
+const LANG = G.langOf(process.argv[3]);
+const WORDS = zlib.gunzipSync(fs.readFileSync(path.join(__dirname, '..', 'dict', ...(LANG === 'en' ? ['en'] : []), 'words.txt.gz'))).toString('utf8').split('\n').filter((w) => w.length > 1);
 const VALID = new Set(WORDS);
 
 // How well a bot plays: longest word it knows, share of the dictionary it knows, squares it
@@ -93,7 +94,8 @@ function choose(board, rack, lv, opts) {
 function playGame(level, players, config, targets) {
   const lv = LEVELS[level], opts = G.moveOpts(config);
   const pool = [];
-  for (const l in G.TILES) for (let i = 0; i < (l === '?' ? config.blanks : G.TILES[l][0]); i++) pool.push(l);
+  const tiles = G.tilesFor(config);
+  for (const l in tiles) for (let i = 0; i < (l === '?' ? config.blanks : tiles[l][0]); i++) pool.push(l);
   let bag = [], drawn = 0, turns = 0;
   const draw = () => { if (!bag.length) bag = sample(pool, pool.length); drawn++; return bag.pop(); };
   const ps = Array.from({ length: players }, () => ({ score: 0, rack: Array.from({ length: config.rack }, draw) }));
@@ -115,7 +117,7 @@ function playGame(level, players, config, targets) {
 const pct = (a, q) => [...a].sort((x, y) => x - y)[Math.min(a.length - 1, Math.floor(a.length * q))];
 const targets = G.OPTIONS.target;
 function report(title, level, players, patch) {
-  const config = { ...G.DEFAULTS, ...patch };
+  const config = { ...G.DEFAULTS, lang: LANG, ...patch };
   const runs = Array.from({ length: GAMES }, () => playGame(level, players, config, targets));
   for (const t of targets) {
     const d = runs.map((r) => r[t].drawn);

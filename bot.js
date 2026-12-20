@@ -25,6 +25,7 @@ function findMoves(board, rack, cfg, words, rocks = [], ms = 1500) {
   const until = Date.now() + ms;
   const has = prefixes(words);
   const opts = { ...G.moveOpts(cfg), rocks };
+  const letters = G.lettersFor(cfg);
   const blocked = new Set(rocks);
   const counts = {};
   for (const l of rack) counts[l] = (counts[l] || 0) + 1;
@@ -42,7 +43,7 @@ function findMoves(board, rack, cfg, words, rocks = [], ms = 1500) {
     while (G.cellAt(board, y, x)) { before = G.cellAt(board, y, x).l + before; y -= dr; x -= dc; }
     y = r + dr; x = c + dc;
     while (G.cellAt(board, y, x)) { after += G.cellAt(board, y, x).l; y += dr; x += dc; }
-    const set = before || after ? new Set(G.LETTERS.filter((l) => words.has(before + l + after))) : null;
+    const set = before || after ? new Set(letters.filter((l) => words.has(before + l + after))) : null;
     crossCache.set(k, set);
     return set;
   }
@@ -80,7 +81,7 @@ function findMoves(board, rack, cfg, words, rocks = [], ms = 1500) {
     }
     if (counts['?']) {
       counts['?']--;
-      for (const l of G.LETTERS) if (fits(l)) step(l, { r, c, l, b: true }, !!across);
+      for (const l of letters) if (fits(l)) step(l, { r, c, l, b: true }, !!across);
       counts['?']++;
     }
   }
@@ -105,7 +106,7 @@ function findMoves(board, rack, cfg, words, rocks = [], ms = 1500) {
 // The bot does not always play its best: it aims at a share of the best score, so it can be beaten.
 // Blanks are kept for when they are worth it.
 // Bots are there to fill the table, not to win: each turn they use the letter squares (L×2, L×3) only
-// half of the time and the word squares (P×2, P×3) only a quarter of the time.
+// half of the time and the word squares (W×2, W×3) only a quarter of the time.
 const LETTER_SQ = ['DL', 'TL'], WORD_SQ = ['DP', 'TP'];
 const lands = (m, kinds) => m.tiles.some((t) => kinds.includes(G.premium(t.r, t.c)));
 function chooseMove(moves, random = Math.random) {

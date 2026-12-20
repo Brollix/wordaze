@@ -18,9 +18,29 @@
     Q: [1, 5], J: [1, 8], 'Ñ': [1, 8], X: [1, 8], Z: [1, 10],
     '?': [2, 0], // blank
   };
-  const VALUES = {};
-  for (const k in TILES) VALUES[k] = TILES[k][1];
-  const LETTERS = 'ABCDEFGHIJKLMNÑOPQRSTUVWXYZ'.split('');
+  // English: counts follow how often each letter shows up in the English dictionary and in common words
+  // (dict/en), points go up as the letter gets rarer.
+  const TILES_EN = {
+    E: [12, 1], A: [8, 1], I: [8, 1], O: [7, 1], N: [6, 1], R: [6, 1], T: [6, 1], S: [5, 1],
+    L: [5, 1], U: [4, 1], D: [4, 2], G: [3, 2], C: [3, 2],
+    H: [3, 3], P: [2, 3], M: [2, 3], B: [2, 3],
+    F: [2, 4], Y: [2, 4], W: [2, 5], K: [1, 5], V: [1, 5],
+    X: [1, 8], Z: [1, 8], J: [1, 10], Q: [1, 10],
+    '?': [2, 0],
+  };
+  // Each room plays in one language: its dictionary, its tiles and its letters.
+  const LANGS = ['en', 'es'];
+  const TILESETS = { es: TILES, en: TILES_EN };
+  const ALPHABETS = { es: 'ABCDEFGHIJKLMNÑOPQRSTUVWXYZ', en: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ' };
+  const valuesOf = (tiles) => { const v = {}; for (const k in tiles) v[k] = tiles[k][1]; return v; };
+  const VALUESETS = { es: valuesOf(TILES), en: valuesOf(TILES_EN) };
+  const LETTERSETS = { es: ALPHABETS.es.split(''), en: ALPHABETS.en.split('') };
+  const langOf = (x) => (x && LANGS.includes(x.lang || x) ? x.lang || x : 'es');
+  const tilesFor = (lang) => TILESETS[langOf(lang)];
+  const valuesFor = (lang) => VALUESETS[langOf(lang)];
+  const lettersFor = (lang) => LETTERSETS[langOf(lang)];
+  const VALUES = VALUESETS.es;
+  const LETTERS = LETTERSETS.es;
 
   // Premium squares: a symmetric 15×15 pattern of our own that repeats every 14 squares in
   // all directions, so the edge of one copy is also the edge of the next.
@@ -78,13 +98,14 @@
   function evaluateMove(board, placements, opts) {
     const o = opts || {};
     const rackSize = o.rack || RACK, bingoPts = o.bingo == null ? BINGO : o.bingo, usePrem = o.premiums !== false;
+    const letters = lettersFor(o.lang), values = valuesFor(o.lang);
     const fail = (error) => ({ ok: false, error });
     if (!placements.length) return fail('Poné al menos una ficha.');
 
     const at = new Map();
     for (const t of placements) {
       if (!Number.isInteger(t.r) || !Number.isInteger(t.c) || !inLimit(t.r, t.c)) return fail('Casilla fuera del tablero.');
-      if (!LETTERS.includes(t.l)) return fail('Letra inválida.');
+      if (!letters.includes(t.l)) return fail('Letra inválida.');
       if (cellAt(board, t.r, t.c)) return fail('Esa casilla ya está ocupada.');
       if (o.rocks && o.rocks.includes(key(t.r, t.c))) return fail('Ahí hay una piedra: no se puede jugar hasta que se vaya.');
       const k = key(t.r, t.c);
@@ -131,7 +152,7 @@
       for (const [r, c] of cells) {
         const t = get(r, c);
         word += t.l;
-        let v = t.b ? 0 : VALUES[t.l] || 0;
+        let v = t.b ? 0 : values[t.l] || 0;
         if (usePrem && at.has(key(r, c))) {
           const p = premium(r, c);
           if (p === 'DL') v *= 2;
@@ -176,13 +197,14 @@
     dict: ['strict', 'warn', 'off'],
     powers: [false, true],
     bots: ['easy', 'normal', 'hard'],
+    lang: ['es', 'en'],
   };
   // How many words the bots of each level know (tools/build-levels.js). An adult uses some 6,000-10,000
   // words and understands some 15,000-30,000.
   const BOT_WORDS = { easy: 3000, normal: 8000, hard: 20000 };
   const DEFAULTS = {
     rack: 7, target: 150, turnTime: 0,
-    blanks: 2, bingo: 50, dict: 'strict', powers: false, bots: 'normal',
+    blanks: 2, bingo: 50, dict: 'strict', powers: false, bots: 'normal', lang: 'es',
   };
   function normConfig(c, base) {
     const out = {};
@@ -197,7 +219,7 @@
   const LEGACY = { ...normConfig({ dict: 'off' }), win: 'classic' };
   // Rooms are always a race to a score. Games started before that keep their own way to win.
   const winMode = (cfg) => cfg.win || 'target';
-  const moveOpts = (cfg) => ({ rack: cfg.rack, bingo: cfg.bingo });
+  const moveOpts = (cfg) => ({ rack: cfg.rack, bingo: cfg.bingo, lang: langOf(cfg) });
   // A strict dictionary already decides what is valid. Otherwise the players do, by rejecting moves.
   const canReject = (cfg) => cfg.dict !== 'strict';
   // Tiles needed for somebody to reach the target, measured with tools/simulate-bag.js. It grows a
@@ -209,8 +231,8 @@
   // How many of each letter go in the bag. The blanks option is the count for each player.
   function bagCounts(cfg, players = 2) {
     const f = bagTiles(cfg, players) / 100;
-    const out = {};
-    for (const l in TILES) out[l] = l === '?' ? cfg.blanks * Math.max(2, players) : Math.max(1, Math.round(TILES[l][0] * f));
+    const out = {}, tiles = tilesFor(cfg);
+    for (const l in tiles) out[l] = l === '?' ? cfg.blanks * Math.max(2, players) : Math.max(1, Math.round(tiles[l][0] * f));
     return out;
   }
   const bagSize = (cfg, players) => Object.values(bagCounts(cfg, players)).reduce((s, n) => s + n, 0);
@@ -226,7 +248,7 @@
   const rejectNeeded = (n) => Math.ceil(((n - 1) * 2) / 3);
 
   // ---- powers (rooms with the option on)
-  // Every point scored is 1 XP and half a maná. XP only grows and sets the level; maná is spent in the shop.
+  // Every point scored is 1 XP and half a mana. XP only grows and sets the level; mana is spent in the shop.
   // Prices, levels and ⚡ squares measured with tools/simulate-powers.js.
   // target: what the power is aimed at. 'player': a rival; 'cell': an empty square; 'tile': a tile of your rack.
   const POWERS = {
@@ -246,7 +268,7 @@
   const manaFor = (points) => Math.max(0, Math.floor(points / 2));
 
   return {
-    CENTER, RACK, BINGO, LIMIT, TILES, VALUES, LETTERS, premium, key, cellAt, emptyBoard, isEmptyBoard, inLimit, bounds, fromGrid, evaluateMove,
+    CENTER, RACK, BINGO, LIMIT, TILES, VALUES, LETTERS, LANGS, langOf, tilesFor, valuesFor, lettersFor, premium, key, cellAt, emptyBoard, isEmptyBoard, inLimit, bounds, fromGrid, evaluateMove,
     POWERS, LEVELS, ROCK_ROUNDS, MAX_HELD, levelXP, levelFor, manaFor,
     REACTIONS, OPTIONS, DEFAULTS, BOT_WORDS, LEGACY, normConfig, winMode, moveOpts, canReject, bagCounts, bagSize, roundsFor, gameTime, readyNeeded, rejectNeeded,
   };
