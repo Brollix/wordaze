@@ -2,7 +2,7 @@
 
 An online multiplayer word game on an endless board, in English or Spanish.
 
-**Play here: https://palabrazo-995514334005.us-central1.run.app**
+**Play here: https://wordaze-995514334005.us-central1.run.app**
 
 Create a room, share the link or its 4-letter code, and play from any browser. No account and nothing to install. Under the hood it is Node.js and plain JavaScript, with no npm dependencies and no build step.
 

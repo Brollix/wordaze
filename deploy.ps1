@@ -4,7 +4,7 @@ param(
   [string]$Region = 'us-central1'
 )
 $ErrorActionPreference = 'Stop'
-$Bucket = "$Project-palabrazo"
+$Bucket = "$Project-wordaze"
 
 gcloud services enable run.googleapis.com cloudbuild.googleapis.com artifactregistry.googleapis.com storage.googleapis.com --project $Project
 
@@ -19,6 +19,6 @@ gcloud storage buckets add-iam-policy-binding "gs://$Bucket" `
   --role roles/storage.objectAdmin --quiet | Out-Null
 
 # max-instances 1: running games live in the memory of a single instance (and are saved to the bucket)
-gcloud run deploy palabrazo --source $PSScriptRoot --project $Project --region $Region `
+gcloud run deploy wordaze --source $PSScriptRoot --project $Project --region $Region `
   --allow-unauthenticated --max-instances 1 --cpu 1 --memory 512Mi `
   --set-env-vars "GCS_BUCKET=$Bucket" --quiet

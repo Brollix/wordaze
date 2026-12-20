@@ -40,4 +40,4 @@ jobs:
         env:
           PROJECT: ${{ secrets.GCP_PROJECT }}
         run: |
-          gcloud run deploy palabrazo --source . --project "$PROJECT" --region us-central1 --quiet > deploy.log 2>&1 || { cat deploy.log; exit 1; }
+          gcloud run deploy wordaze --source . --project "$PROJECT" --region us-central1 --quiet > deploy.log 2>&1 || { cat deploy.log; exit 1; }
