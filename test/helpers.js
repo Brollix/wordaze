@@ -39,10 +39,11 @@ async function startServer(env = {}) {
     await gone;
   };
 
-  async function call(url, token, body) {
+  // lang: the language the site is read in (the X-Lang header); without it, Spanish.
+  async function call(url, token, body, lang) {
     const r = await fetch(`http://localhost:${port}/api${url}`, {
       method: body === undefined ? 'GET' : 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Token': token || '' },
+      headers: { 'Content-Type': 'application/json', 'X-Token': token || '', ...(lang ? { 'X-Lang': lang } : {}) },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     return { ...(await r.json()), http: r.status };

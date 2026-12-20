@@ -1,5 +1,5 @@
 'use strict';
-// The "Poderes" option: maná and XP from points, levels, the shop, ⚡ squares and the attacks.
+// The powers option: mana and XP from points, levels, the shop, ⚡ squares and the attacks.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const G = require('../public/game.js');

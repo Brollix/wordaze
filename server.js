@@ -6,6 +6,7 @@ const fsp = fs.promises;
 const path = require('path');
 const crypto = require('crypto');
 const G = require('./public/game.js');
+const I18n = require('./public/i18n.js');
 const Bot = require('./bot.js');
 
 const PORT = process.env.PORT || 8080;
@@ -14,35 +15,37 @@ const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
 const PUBLIC = path.join(__dirname, 'public');
 
 // ---------------------------------------------------------------- dictionary
-// Our own list of valid words (built by tools/build-dict.js). When the file changes it is
-// reloaded on its own, no restart needed.
-const DICT_FILE = path.join(__dirname, 'dict', 'words.txt.gz');
-const readWords = () => new Set(zlib.gunzipSync(fs.readFileSync(DICT_FILE)).toString('utf8').split('\n'));
-let WORDS = readWords();
-if (!BUCKET) fs.watchFile(DICT_FILE, { interval: 5000 }, () => {
+// Our own lists of valid words, one per language (Spanish: tools/build-dict.js, English: tools/build-en.js).
+// When a file changes it is reloaded on its own, no restart needed.
+const DICT_DIR = { es: path.join(__dirname, 'dict'), en: path.join(__dirname, 'dict', 'en') };
+const dictFile = (lang) => path.join(DICT_DIR[lang], 'words.txt.gz');
+const readWords = (lang) => new Set(zlib.gunzipSync(fs.readFileSync(dictFile(lang))).toString('utf8').split('\n'));
+const WORDS = { es: readWords('es'), en: readWords('en') };
+if (!BUCKET) for (const lang of G.LANGS) fs.watchFile(dictFile(lang), { interval: 5000 }, () => {
   try {
-    const next = readWords();
-    if (next.size > 1000) { WORDS = next; console.log('dictionary reloaded:', next.size); }
+    const next = readWords(lang);
+    if (next.size > 1000) { WORDS[lang] = next; console.log('dictionary reloaded:', lang, next.size); }
   } catch (e) { console.error('could not reload the dictionary:', e.message); }
 });
-// The words the bots of each level know: the most used ones (tools/build-levels.js), read the first time
-// a bot of that level plays.
-const LEVELS_FILE = path.join(__dirname, 'dict', 'levels.txt.gz');
+// The words the bots of each level know: the most used ones (tools/build-levels.js, tools/build-en.js), read
+// the first time a bot of that level plays in that language.
 const botWords = {};
-function wordsFor(level) {
+function wordsFor(level, lang) {
   if (!G.BOT_WORDS[level]) level = G.DEFAULTS.bots;
-  if (!botWords[level]) {
+  lang = G.langOf(lang);
+  const k = lang + ':' + level;
+  if (!botWords[k]) {
     const upTo = G.BOT_WORDS[level], set = new Set();
     let n = 0;
-    for (const w of zlib.gunzipSync(fs.readFileSync(LEVELS_FILE)).toString('utf8').split('\n')) {
+    for (const w of zlib.gunzipSync(fs.readFileSync(path.join(DICT_DIR[lang], 'levels.txt.gz'))).toString('utf8').split('\n')) {
       if (w[0] === '#') { n = +w.slice(2); continue; }
-      if (n <= upTo && WORDS.has(w)) set.add(w);
+      if (n <= upTo && WORDS[lang].has(w)) set.add(w);
     }
-    botWords[level] = set;
+    botWords[k] = set;
   }
-  return botWords[level];
+  return botWords[k];
 }
-const unknownWords = (list) => [...new Set(list)].filter((w) => !WORDS.has(w));
+const unknownWords = (list, lang) => [...new Set(list)].filter((w) => !WORDS[G.langOf(lang)].has(w));
 
 // ---------------------------------------------------------------- storage
 // Each game is one JSON document: in a GCS bucket when GCS_BUCKET is set, in ./data otherwise.
@@ -154,8 +157,15 @@ function persist(game) {
 }
 
 // ---------------------------------------------------------------- rules
-class UserError extends Error {}
-const fail = (msg) => { throw new UserError(msg); };
+// Errors for the player: the text (Spanish, the key in public/i18n.js) and its values, written out in the
+// language of whoever asked.
+class UserError extends Error {
+  constructor(text, params) { super(I18n.T('es', text, params)); this.text = text; this.params = params; }
+}
+const fail = (text, params) => { throw new UserError(text, params); };
+// A text of the feed in both languages: everybody reads it in their own.
+const say2 = (text, params) => ({ es: I18n.T('es', text, params), en: I18n.T('en', text, params) });
+const tr = (text) => (lang) => I18n.T(lang, text);
 
 const CODE_ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no I, O, 0 or 1: they look alike
 const newCode = () => Array.from(crypto.randomBytes(4), (b) => CODE_ALPHA[b % CODE_ALPHA.length]).join('');
@@ -168,7 +178,7 @@ async function freshCode() {
   throw new Error('no free room code');
 }
 const newToken = () => crypto.randomBytes(16).toString('hex');
-const cleanName = (s) => String(s || '').replace(/\s+/g, ' ').trim().slice(0, 20) || 'Jugador';
+const cleanName = (s, lang) => String(s || '').replace(/\s+/g, ' ').trim().slice(0, 20) || (lang === 'en' ? 'Player' : 'Jugador');
 
 function shuffle(a) {
   for (let i = a.length - 1; i > 0; i--) {
@@ -189,28 +199,24 @@ function draw(game, p) {
   while (pl.rack.length < size && game.bag.length) pl.rack.push(game.bag.pop());
 }
 // One feed for the game and the chat. Chat messages carry `who` (a name) and `by` (a token, never sent out).
-// extra: { big } highlights the entry, { quip } adds a joke under it.
+// text: what a player wrote, or { es, en } from say2. extra: { big } highlights the entry, { quip } adds a
+// joke under it (a kind of I18n.QUIPS), { verdict } marks the end of a vote.
 function log(game, text, extra) {
   game.logSeq = (game.logSeq || 0) + 1;
-  game.log.push({ id: game.logSeq, t: Date.now(), text, ...extra });
+  const e = { id: game.logSeq, t: Date.now(), ...(typeof text === 'string' ? { text } : { text: text.es, en: text.en }), ...extra };
+  if (e.quip) {
+    const n = crypto.randomInt(I18n.QUIPS.es[e.quip].length);
+    e.quipEn = I18n.QUIPS.en[e.quip][n];
+    e.quip = I18n.QUIPS.es[e.quip][n];
+  }
+  game.log.push(e);
   if (game.log.length > 300) game.log.splice(0, game.log.length - 300);
 }
-const rackValue = (rack) => rack.reduce((s, l) => s + (G.VALUES[l] || 0), 0);
-const names = (list) => list.length < 2 ? list.join('') : list.slice(0, -1).join(', ') + ' y ' + list[list.length - 1];
+const rackValue = (rack, lang) => rack.reduce((s, l) => s + (G.valuesFor(lang)[l] || 0), 0);
+// A list joined in each language ("A, B y C" / "A, B and C"); parts: its items are texts to translate too.
+const names = (list, parts) => (lang) => I18n.list(lang, parts ? list.map((x) => I18n.T(lang, x)) : list);
 
 const pick = (list) => list[crypto.randomInt(list.length)];
-const QUIPS = {
-  bingo: ['Dejó el atril pelado. Una falta de respeto.', 'Todas. Las usó todas.', 'Alguien que le revise los bolsillos.'],
-  big: ['Se escuchó un silencio incómodo en la sala.', 'Los demás hacen como que no les importa.', 'Esto en un asado termina a los gritos.', 'Y lo va a recordar toda la semana.', 'Nadie preguntó qué significa. Todos quieren preguntar.'],
-  small: ['Suma, dicen.', 'Todo granito de arena cuenta. Este, poquito.', 'Guardando energía para la próxima, seguro.'],
-  odd: ['Nadie sabe si existe, pero ahí está.', 'La dijo con una seguridad admirable.'],
-  pass: ['Estrategia pura. O no.', 'A veces la mejor jugada es hacerse el distraído.'],
-  swap: ['La culpa siempre es de las fichas.', 'Pidió cartas nuevas, pero con letras.'],
-  time: ['Se fue a buscar el mate y no volvió.', 'El reloj: 1. El resto: 0.'],
-  reject: ['Que pase el que sigue.', 'Había que intentarlo.'],
-  late: ['Llegó tarde, pero llegó con hambre.', 'Arranca de cero. Remontadas más raras se vieron.', 'Cae cuando ya está servido el asado.'],
-  win: ['Se aceptan felicitaciones y excusas.', 'La revancha se pide abajo.'],
-};
 
 // ---------------------------------------------------------------- who is connected
 // Kept in memory only: token -> { seen, hits }. Everybody keeps asking for news, so silence means they left.
@@ -238,8 +244,8 @@ function limitRate(token) {
 }
 
 // New room: whoever creates it is the host and sets the options.
-const newPlayer = (name) => ({ name: cleanName(name), token: newToken(), rack: [], score: 0, wins: 0, ready: false });
-async function createRoom(players, config, host = 0) {
+const newPlayer = (name, lang) => ({ name: cleanName(name, lang), token: newToken(), rack: [], score: 0, wins: 0, ready: false });
+async function createRoom(players, config, host = 0, lang) {
   const game = {
     id: await freshCode(), createdAt: Date.now(), version: 1, status: 'lobby',
     config: G.normConfig(config), host,
@@ -247,7 +253,7 @@ async function createRoom(players, config, host = 0) {
     scoreless: 0, deadline: null, log: [], lastMove: null, lastPlaced: [], winner: null, endReason: null, next: null,
     logSeq: 0, gameNo: 0, locked: false, away: [], results: [],
   };
-  for (const pl of players) game.players.push(newPlayer(pl.name));
+  for (const pl of players) game.players.push(newPlayer(pl.name, lang));
   return game;
 }
 
@@ -258,7 +264,7 @@ function startGame(game) {
   game.away.push(...game.players.filter((pl) => !isOnline(pl)));
   game.players = game.players.filter(isOnline);
   game.host = game.players.indexOf(host);
-  if (game.host < 0) { game.host = firstPerson(game); log(game, `Ahora ${game.players[game.host].name} arma la configuración.`); }
+  if (game.host < 0) { game.host = firstPerson(game); log(game, say2('Ahora {name} arma la configuración.', { name: game.players[game.host].name })); }
   game.gameNo = (game.gameNo || 0) + 1;
   game.bag = newBag(c, game.players.length);
   game.bagTotal = game.bag.length;
@@ -268,7 +274,7 @@ function startGame(game) {
   game.turn = game.firstTurn = crypto.randomInt(game.players.length);
   game.round = 1;
   setDeadline(game);
-  log(game, `¡Arranca la partida ${game.gameNo} con ${game.players.length} jugadores! Empieza ${game.players[game.turn].name}.`);
+  log(game, say2('¡Arranca la partida {no} con {n} jugadores! Empieza {name}.', { no: game.gameNo, n: game.players.length, name: game.players[game.turn].name }));
 }
 // Starts on its own with at least 2 connected players and 75% of them ready, with or without the host.
 function maybeStart(game) {
@@ -303,8 +309,8 @@ function joinRunning(game, pl, back) {
     game.vote.by = shift(game.vote.by);
     game.vote.votes = Object.fromEntries(Object.entries(game.vote.votes).map(([i, v]) => [shift(+i), v]));
   }
-  if (game.status === 'playing') log(game, `${pl.name} ${back ? 'volvió' : 'se sumó'} y juega en el próximo turno.`, { quip: pick(QUIPS.late) });
-  else log(game, `${pl.name} ${back ? 'volvió' : 'se sumó'} para la próxima partida.`);
+  if (game.status === 'playing') log(game, say2(back ? '{name} volvió y juega en el próximo turno.' : '{name} se sumó y juega en el próximo turno.', { name: pl.name }), { quip: 'late' });
+  else log(game, say2(back ? '{name} volvió para la próxima partida.' : '{name} se sumó para la próxima partida.', { name: pl.name }));
 }
 
 // Final scores of the room's games, oldest first. Rooms saved before the list only kept the last one.
@@ -325,7 +331,7 @@ function reopen(game, p) {
     status: 'lobby', bag: [], bagTotal: 0, board: G.emptyBoard(), lastMove: null, lastPlaced: [], scoreless: 0, round: 1,
     deadline: null, winner: null, winners: null, endReason: null, host: game.host || 0, rocks: [], powerUsed: false,
   });
-  log(game, `${game.players[p].name} volvió a abrir la sala. Pónganse listos para la próxima.`);
+  log(game, say2('{name} volvió a abrir la sala. Pónganse listos para la próxima.', { name: game.players[p].name }));
 }
 
 function say(game, p, text) {
@@ -344,10 +350,12 @@ function react(game, p, id, emoji) {
   if (e.r[token] && e.r[token].e === emoji) delete e.r[token];
   else e.r[token] = { e: emoji, name: game.players[p].name };
 }
-function viewEntry(e, token) {
+function viewEntry(e, token, lang) {
   const r = Object.entries(e.r || {});
+  const en = lang === 'en';
   return {
-    id: e.id, t: e.t, text: e.text, who: e.who, big: e.big, quip: e.quip, mine: e.by && e.by === token ? true : undefined,
+    id: e.id, t: e.t, text: (en && e.en) || e.text, who: e.who, big: e.big, quip: (en && e.quipEn) || e.quip, verdict: e.verdict,
+    mine: e.by && e.by === token ? true : undefined,
     r: r.length ? G.REACTIONS.map((x) => {
       const by = r.filter(([, v]) => v.e === x);
       return { e: x, names: by.map(([, v]) => v.name), mine: by.some(([t]) => t === token) };
@@ -356,12 +364,12 @@ function viewEntry(e, token) {
 }
 
 // Old games (before rooms) started as soon as the second player joined.
-function legacyJoin(game, name) {
-  game.players.push({ name: cleanName(name), token: newToken(), rack: [], score: 0 });
+function legacyJoin(game, name, lang) {
+  game.players.push({ name: cleanName(name, lang), token: newToken(), rack: [], score: 0 });
   draw(game, 1);
   game.status = 'playing';
   game.turn = crypto.randomInt(2);
-  log(game, `${game.players[1].name} se unió. Empieza ${game.players[game.turn].name}.`);
+  log(game, say2('{name} se unió. Empieza {first}.', { name: game.players[1].name, first: game.players[game.turn].name }));
   return game.players[1].token;
 }
 
@@ -381,22 +389,23 @@ function decideWinner(game) {
   game.winner = best.length === 1 ? best[0] : -1;
   game.winners = best;
   for (const i of best) game.players[i].wins = (game.players[i].wins || 0) + 1;
-  log(game, best.length === 1 ? `¡Ganó ${game.players[best[0]].name} con ${top} puntos!` : `¡Empate entre ${names(best.map((i) => game.players[i].name))} con ${top}!`, { big: true, quip: pick(QUIPS.win) });
+  log(game, best.length === 1 ? say2('¡Ganó {name} con {pts} puntos!', { name: game.players[best[0]].name, pts: top })
+    : say2('¡Empate entre {names} con {pts}!', { names: names(best.map((i) => game.players[i].name)), pts: top }), { big: true, quip: 'win' });
 }
 
 // out: the player who ran out of tiles (or null). reason: 'out' | 'scoreless' | 'target' | 'rounds'
 function finish(game, out, reason) {
-  const pen = game.players.map((pl) => rackValue(pl.rack));
+  const pen = game.players.map((pl) => rackValue(pl.rack, cfg(game)));
   if (reason === 'out') {
     const others = pen.reduce((s, v, i) => (i === out ? s : s + v), 0);
     game.players.forEach((pl, i) => { if (i !== out) pl.score -= pen[i]; });
     game.players[out].score += others;
-    if (others) log(game, `${game.players[out].name} se quedó sin fichas: suma ${others} y los demás restan lo que les quedó.`);
+    if (others) log(game, say2('{name} se quedó sin fichas: suma {pts} y los demás restan lo que les quedó.', { name: game.players[out].name, pts: others }));
   } else if (reason === 'scoreless') {
     game.players.forEach((pl, i) => (pl.score -= pen[i]));
-    log(game, `${scorelessLimit(game)} turnos seguidos sin puntos: termina la partida. Cada uno resta sus fichas.`);
+    log(game, say2('{n} turnos seguidos sin puntos: termina la partida. Cada uno resta sus fichas.', { n: scorelessLimit(game) }));
   } else if (reason === 'rounds') {
-    log(game, `Se jugaron las ${cfg(game).rounds} rondas.`);
+    log(game, say2('Se jugaron las {n} rondas.', { n: cfg(game).rounds }));
   }
   game.status = 'finished';
   game.endReason = reason;
@@ -419,7 +428,7 @@ function advance(game, p) {
     const next = game.players[game.turn];
     if (!(c.powers && next.fx && next.fx.frozen)) break;
     next.fx.frozen = false;
-    log(game, `❄️ ${next.name} está congelado: pierde este turno.`);
+    log(game, say2('❄️ {name} está congelado: pierde este turno.', { name: next.name }));
     p = game.turn;
   }
   if (game.scoreless >= scorelessLimit(game)) { finish(game, null, 'scoreless'); return; }
@@ -427,7 +436,7 @@ function advance(game, p) {
 }
 
 // ---------------------------------------------------------------- powers
-// Rooms with the "Poderes" option. The points you score charge maná and XP, and the level opens the shop.
+// Rooms with the powers option. The points you score charge mana and XP, and the level opens the shop.
 const freshPowers = () => ({ mana: 0, xp: 0, held: [], fx: {}, offer: null });
 const rockKeys = (game) => (game.rocks || []).map((x) => G.key(x.r, x.c));
 // Rocks and breathers count down one turn at a time.
@@ -449,7 +458,7 @@ function endTurn(game, p) {
 function rival(game, p, t) {
   const target = game.players[t];
   if (!Number.isInteger(t) || !target || t === p) fail('Elegí a qué rival.');
-  if (target.fx.safe) fail(`${target.name} está en su respiro: recibió un ataque hace menos de una ronda.`);
+  if (target.fx.safe) fail('{name} está en su respiro: recibió un ataque hace menos de una ronda.', { name: target.name });
   return target;
 }
 function rackIndex(pl, l) {
@@ -467,47 +476,47 @@ function usePower(game, p, body) {
   if (pl.offer) fail('Primero elegí una de las fichas que sacaste.');
   const held = !!body.held;
   if (held && !pl.held.includes(id)) fail('No tenés ese poder guardado.');
-  if (!held && G.levelFor(pl.xp, cfg(game).target) < pw.level) fail(`${pw.name} se desbloquea en el nivel ${pw.level}.`);
-  if (!held && pl.mana < pw.cost) fail(`Te falta maná: ${pw.name} cuesta ${pw.cost}.`);
+  if (!held && G.levelFor(pl.xp, cfg(game).target) < pw.level) fail('{power} se desbloquea en el nivel {lv}.', { power: tr(pw.name), lv: pw.level });
+  if (!held && pl.mana < pw.cost) fail('Te falta maná: {power} cuesta {cost}.', { power: tr(pw.name), cost: pw.cost });
   const me = pl.name;
   let target = null;
   if (id === 'pick') {
     if (!game.bag.length) fail('La bolsa está vacía.');
     pl.offer = game.bag.splice(-3);
-    log(game, `${pw.icon} ${me} saca fichas de la bolsa para elegir.`);
+    log(game, say2('{icon} {name} saca fichas de la bolsa para elegir.', { icon: pw.icon, name: me }));
   } else if (id === 'steal') {
     target = rival(game, p, Number(body.target));
-    if (!target.rack.length) fail(`${target.name} no tiene fichas.`);
+    if (!target.rack.length) fail('{name} no tiene fichas.', { name: target.name });
     const give = rackIndex(pl, body.give);
     const [got] = target.rack.splice(crypto.randomInt(target.rack.length), 1);
     target.rack.push(pl.rack[give]);
     pl.rack[give] = got;
-    log(game, `${pw.icon} ${me} le robó una ficha a ${target.name} y le dejó otra a cambio.`);
+    log(game, say2('{icon} {name} le robó una ficha a {target} y le dejó otra a cambio.', { icon: pw.icon, name: me, target: target.name }));
   } else if (id === 'blank') {
     if (body.tile === '?') fail('Esa ya es un comodín.');
     const i = rackIndex(pl, body.tile);
     game.bag.push(pl.rack[i]);
     shuffle(game.bag);
     pl.rack[i] = '?';
-    log(game, `${pw.icon} ${me} convirtió una ficha en comodín.`);
+    log(game, say2('{icon} {name} convirtió una ficha en comodín.', { icon: pw.icon, name: me }));
   } else if (id === 'rock') {
     const [r, c] = Array.isArray(body.cell) ? body.cell.map(Number) : [];
     if (!Number.isInteger(r) || !Number.isInteger(c) || !G.inLimit(r, c)) fail('Elegí una casilla del tablero.');
     if (G.cellAt(game.board, r, c) || rockKeys(game).includes(G.key(r, c))) fail('Esa casilla no está libre.');
     if (G.isEmptyBoard(game.board) && r === G.CENTER && c === G.CENTER) fail('La estrella del centro no se puede tapar.');
     game.rocks.push({ r, c, left: G.ROCK_ROUNDS * game.players.length });
-    log(game, `${pw.icon} ${me} puso una piedra en el tablero: nadie juega ahí por ${G.ROCK_ROUNDS} rondas.`);
+    log(game, say2('{icon} {name} puso una piedra en el tablero: nadie juega ahí por {n} rondas.', { icon: pw.icon, name: me, n: G.ROCK_ROUNDS }));
   } else if (id === 'tax') {
     target = rival(game, p, Number(body.target));
     target.fx.tax = true;
-    log(game, `${pw.icon} ${me} le cobró impuesto a ${target.name}: su próxima palabra vale la mitad.`);
+    log(game, say2('{icon} {name} le cobró impuesto a {target}: su próxima palabra vale la mitad.', { icon: pw.icon, name: me, target: target.name }));
   } else if (id === 'double') {
     pl.fx.double = true;
-    log(game, `${pw.icon} ${me} activó ×2: la palabra de este turno vale el doble.`);
+    log(game, say2('{icon} {name} activó ×2: la palabra de este turno vale el doble.', { icon: pw.icon, name: me }));
   } else if (id === 'freeze') {
     target = rival(game, p, Number(body.target));
     target.fx.frozen = true;
-    log(game, `${pw.icon} ${me} congeló a ${target.name}: pierde su próximo turno.`);
+    log(game, say2('{icon} {name} congeló a {target}: pierde su próximo turno.', { icon: pw.icon, name: me, target: target.name }));
   }
   if (held) pl.held.splice(pl.held.indexOf(id), 1);
   else pl.mana -= pw.cost;
@@ -529,7 +538,7 @@ function pickOffer(game, p, body) {
   shuffle(game.bag);
   pl.offer = null;
 }
-// What a move gives: XP and maná for the points, and a surprise power for each ⚡ square covered.
+// What a move gives: XP and mana for the points, and a surprise power for each ⚡ square covered.
 function gainPowers(game, p, pts, placed) {
   const pl = game.players[p];
   const before = G.levelFor(pl.xp, cfg(game).target);
@@ -538,20 +547,20 @@ function gainPowers(game, p, pts, placed) {
   const lv = G.levelFor(pl.xp, cfg(game).target);
   if (lv > before) {
     const open = Object.values(G.POWERS).filter((x) => x.level > before && x.level <= lv).map((x) => x.name);
-    log(game, `⬆️ ${pl.name} subió a nivel ${lv}: ya puede comprar ${names(open)}.`);
+    log(game, say2('⬆️ {name} subió a nivel {lv}: ya puede comprar {powers}.', { name: pl.name, lv, powers: names(open, true) }));
   }
   for (const t of placed) {
     if (G.premium(t.r, t.c, true) !== 'PW') continue;
-    if (pl.held.length >= G.MAX_HELD) { log(game, `⚡ ${pl.name} pisó un rayo, pero ya tiene ${G.MAX_HELD} poderes guardados.`); continue; }
+    if (pl.held.length >= G.MAX_HELD) { log(game, say2('⚡ {name} pisó un rayo, pero ya tiene {n} poderes guardados.', { name: pl.name, n: G.MAX_HELD })); continue; }
     pl.held.push(pick(Object.keys(G.POWERS)));
-    log(game, `⚡ ${pl.name} pisó un rayo y se ganó un poder sorpresa.`);
+    log(game, say2('⚡ {name} pisó un rayo y se ganó un poder sorpresa.', { name: pl.name }));
   }
 }
 
 const BIG_MOVE = 25;
 function moveMood(ev, unknown) {
   const kind = ev.bingo ? 'bingo' : unknown.length ? 'odd' : ev.score >= BIG_MOVE ? 'big' : ev.score <= 4 ? 'small' : null;
-  return kind && { big: ev.bingo || ev.score >= BIG_MOVE || undefined, quip: pick(QUIPS[kind]) };
+  return kind && { big: ev.bingo || ev.score >= BIG_MOVE || undefined, quip: kind };
 }
 
 function play(game, p, tiles) {
@@ -565,22 +574,24 @@ function play(game, p, tiles) {
   for (const t of placed) {
     const need = t.b ? '?' : t.l;
     const i = rack.indexOf(need);
-    if (i < 0) fail(`No tenés la ficha ${need === '?' ? 'comodín' : need}.`);
+    if (i < 0) fail('No tenés la ficha {l}.', { l: need === '?' ? tr('comodín') : need });
     rack.splice(i, 1);
   }
   const ev = G.evaluateMove(game.board, placed, { ...G.moveOpts(c), rocks: c.powers ? rockKeys(game) : null });
   if (!ev.ok) fail(ev.error);
-  const unknown = c.dict === 'strict' || c.dict === 'warn' ? unknownWords(ev.words.map((w) => w.word)) : [];
-  if (c.dict === 'strict' && unknown.length) fail(`${names(unknown)} no está${unknown.length > 1 ? 'n' : ''} en el diccionario. Probá otra jugada.`);
+  const unknown = c.dict === 'strict' || c.dict === 'warn' ? unknownWords(ev.words.map((w) => w.word), c) : [];
+  if (c.dict === 'strict' && unknown.length) {
+    fail(unknown.length > 1 ? '{words} no están en el diccionario. Probá otra jugada.' : '{words} no está en el diccionario. Probá otra jugada.', { words: names(unknown) });
+  }
 
   const snap = snapshot(game);
   for (const t of placed) game.board[G.key(t.r, t.c)] = { l: t.l, b: t.b };
   pl.rack = rack;
-  // ×2 and Impuesto change the points of this move; both together leave them as they were
+  // ×2 and Tax change the points of this move; both together leave them as they were
   let pts = ev.score;
   const notes = [];
   if (c.powers && pl.fx.double) { pts *= 2; pl.fx.double = false; notes.push('💥 ×2'); }
-  if (c.powers && pl.fx.tax) { pts = Math.floor(pts / 2); pl.fx.tax = false; notes.push('💸 con impuesto'); }
+  if (c.powers && pl.fx.tax) { pts = Math.floor(pts / 2); pl.fx.tax = false; notes.push(tr('💸 con impuesto')); }
   pl.score += pts;
   game.scoreless = 0;
   draw(game, p);
@@ -589,22 +600,27 @@ function play(game, p, tiles) {
   const cross = ev.words.filter((w) => !w.main).map((w) => w.word);
   const main = ev.words.filter((w) => w.main).map((w) => w.word);
   game.lastMove = { player: p, words, cross, unknown, score: pts, snapshot: snap };
-  const desc = main.length ? main.join(', ') + (cross.length ? ` (y cruzó ${cross.join(', ')})` : '') : words.join(', ');
-  log(game, `${pl.name} jugó ${desc} por ${pts} puntos${ev.bingo ? ` (¡las ${c.rack} fichas! +${ev.bingoPts})` : ''}${notes.length ? ` (${notes.join(', ')})` : ''}.`, moveMood({ ...ev, score: pts }, unknown));
+  const desc = (lang) => !main.length ? words.join(', ')
+    : cross.length ? I18n.T(lang, '{main} (y cruzó {cross})', { main: main.join(', '), cross: cross.join(', ') }) : main.join(', ');
+  log(game, say2('{name} jugó {desc} por {pts} puntos{bingo}{notes}.', {
+    name: pl.name, desc, pts,
+    bingo: ev.bingo ? (lang) => I18n.T(lang, ' (¡las {n} fichas! +{pts})', { n: c.rack, pts: ev.bingoPts }) : '',
+    notes: notes.length ? (lang) => ` (${notes.map((x) => (typeof x === 'function' ? x(lang) : x)).join(', ')})` : '',
+  }), moveMood({ ...ev, score: pts }, unknown));
   if (c.powers) gainPowers(game, p, pts, placed);
   if (G.winMode(c) === 'target' && pl.score >= c.target) {
-    log(game, `${pl.name} llegó a ${c.target} puntos.`);
+    log(game, say2('{name} llegó a {n} puntos.', { name: pl.name, n: c.target }));
     finish(game, p, 'target');
   } else if (pl.rack.length === 0 && game.bag.length === 0) finish(game, p, 'out');
   else {
-    if (game.bag.length === 0 && snap.bag.length > 0) log(game, 'Se vació la bolsa: el primero que se quede sin fichas termina la partida.');
+    if (game.bag.length === 0 && snap.bag.length > 0) log(game, say2('Se vació la bolsa: el primero que se quede sin fichas termina la partida.'));
     advance(game, p);
   }
 }
 
 function exchange(game, p, letters) {
   const size = cfg(game).rack;
-  if (game.bag.length < size) fail(`Solo se puede cambiar si quedan ${size} o más fichas en la bolsa.`);
+  if (game.bag.length < size) fail('Solo se puede cambiar si quedan {n} o más fichas en la bolsa.', { n: size });
   if (!Array.isArray(letters) || !letters.length || letters.length > size) fail('Elegí qué fichas cambiar.');
   const pl = game.players[p];
   const rack = [...pl.rack];
@@ -620,7 +636,7 @@ function exchange(game, p, letters) {
   game.scoreless++;
   game.lastMove = null;
   game.lastPlaced = [];
-  log(game, `${pl.name} cambió ${letters.length} ficha${letters.length > 1 ? 's' : ''}.`, { quip: pick(QUIPS.swap) });
+  log(game, say2(letters.length > 1 ? '{name} cambió {n} fichas.' : '{name} cambió 1 ficha.', { name: pl.name, n: letters.length }), { quip: 'swap' });
   advance(game, p);
 }
 
@@ -629,7 +645,8 @@ function pass(game, p, why) {
   game.lastMove = null;
   game.lastPlaced = [];
   const { name } = game.players[p];
-  log(game, why === 'time' ? `A ${name} se le acabó el tiempo: pasa.` : why === 'away' ? `${name} no está: se saltea su turno.` : `${name} pasó.`, { quip: pick(QUIPS[why === 'time' ? 'time' : why === 'away' ? 'time' : 'pass']) });
+  const text = why === 'time' ? 'A {name} se le acabó el tiempo: pasa.' : why === 'away' ? '{name} no está: se saltea su turno.' : '{name} pasó.';
+  log(game, say2(text, { name }), { quip: why === 'time' || why === 'away' ? 'time' : 'pass' });
   advance(game, p);
 }
 
@@ -641,11 +658,11 @@ function challenge(game, p) {
   if (!G.canReject(cfg(game))) fail('Con el diccionario estricto no se rechazan jugadas.');
   if (!lm || lm.player === p) fail('No hay jugada para rechazar.');
   if (lm.upheld) fail('Esa jugada ya se votó y quedó.');
-  if (game.players.length === 2) return reject(game, `${game.players[p].name} rechazó`);
+  if (game.players.length === 2) return reject(game, '{name} rechazó {words}. Las fichas vuelven a {other}, que pierde el turno.', { name: game.players[p].name });
   // Nobody plays during a vote and the turn clock is paused.
   game.vote = { by: p, votes: { [p]: true }, until: Date.now() + VOTE_MS, left: game.deadline ? Math.max(0, game.deadline - Date.now()) : null };
   game.deadline = null;
-  log(game, `${game.players[p].name} quiere rechazar ${lm.words.join(', ')}. A votar: hacen falta ${G.rejectNeeded(game.players.length)} de ${game.players.length - 1}.`);
+  log(game, say2('{name} quiere rechazar {words}. A votar: hacen falta {need} de {n}.', { name: game.players[p].name, words: lm.words.join(', '), need: G.rejectNeeded(game.players.length), n: game.players.length - 1 }));
   settleVote(game);
 }
 function castVote(game, p, yes) {
@@ -660,15 +677,15 @@ function settleVote(game, timeUp) {
   const all = Object.values(game.vote.votes);
   const yes = all.filter(Boolean).length, others = game.players.length - 1;
   const need = G.rejectNeeded(game.players.length);
-  if (yes >= need) return reject(game, `Por votación (${yes} de ${others}) se rechazó`);
+  if (yes >= need) return reject(game, 'Por votación ({yes} de {n}) se rechazó {words}. Las fichas vuelven a {other}, que pierde el turno.', { yes, n: others }, true);
   if (!timeUp && yes + others - all.length >= need) return;
   const { left } = game.vote;
   delete game.vote;
   game.lastMove.upheld = true;
   if (game.status === 'playing' && left != null) game.deadline = Date.now() + Math.max(left, 15000);
-  log(game, `La jugada ${game.lastMove.words.join(', ')} queda: ${yes} de ${others} votaron rechazarla y hacían falta ${need}.`);
+  log(game, say2('La jugada {words} queda: {yes} de {n} votaron rechazarla y hacían falta {need}.', { words: game.lastMove.words.join(', '), yes, n: others, need }), { verdict: true });
 }
-function reject(game, text) {
+function reject(game, text, params, verdict) {
   const lm = game.lastMove;
   delete game.vote;
   Object.assign(game, lm.snapshot);
@@ -676,7 +693,7 @@ function reject(game, text) {
   game.lastPlaced = [];
   game.scoreless++;
   const other = game.players[lm.player].name;
-  log(game, `${text} ${lm.words.join(', ')}. Las fichas vuelven a ${other}, que pierde el turno.`, { quip: pick(QUIPS.reject) });
+  log(game, say2(text, { ...params, words: lm.words.join(', '), other }), { quip: 'reject', verdict: verdict || undefined });
   // play continues with whoever follows the author of the move (with two, the one who rejected)
   advance(game, lm.player);
 }
@@ -696,11 +713,11 @@ function tick(game) {
 }
 
 // In the room: join, leave, kick, configure, ready.
-function joinRoom(game, name) {
+function joinRoom(game, name, lang) {
   if (game.locked) fail('La sala está cerrada: no entra nadie más.');
-  const pl = newPlayer(name);
+  const pl = newPlayer(name, lang);
   touch(pl.token);
-  if (game.status === 'lobby') { game.players.push(pl); log(game, `${pl.name} entró a la sala.`); }
+  if (game.status === 'lobby') { game.players.push(pl); log(game, say2('{name} entró a la sala.', { name: pl.name })); }
   else joinRunning(game, pl);
   return pl.token;
 }
@@ -708,32 +725,35 @@ function joinRoom(game, name) {
 function comeBack(game, token) {
   const [pl] = game.away.splice(game.away.findIndex((x) => x.token === token), 1);
   pl.ready = false;
-  if (game.status === 'lobby') { game.players.push(pl); log(game, `${pl.name} volvió a la sala.`); }
+  if (game.status === 'lobby') { game.players.push(pl); log(game, say2('{name} volvió a la sala.', { name: pl.name })); }
   else joinRunning(game, pl, true);
 }
-function removePlayer(game, i, text) {
+function removePlayer(game, i, text, params) {
   const wasHost = game.host === i;
   const [pl] = game.players.splice(i, 1);
-  log(game, text.replace('$', pl.name));
+  log(game, say2(text, { ...params, name: pl.name }));
   if (game.host > i) game.host--;
   if (wasHost) {
     game.host = firstPerson(game);
-    if (game.players.length) log(game, `Ahora ${game.players[game.host].name} arma la configuración.`);
+    if (game.players.length) log(game, say2('Ahora {name} arma la configuración.', { name: game.players[game.host].name }));
   }
   maybeStart(game);
 }
 // Bots: the host adds them in the room. They are always ready and play on the server.
-const BOT_NAMES = ['Rulo', 'Pocha', 'Tito', 'Chela', 'Coco', 'Nina', 'Lalo', 'Mimí', 'Toto', 'Lola', 'Pipo', 'Kuka'];
+const BOT_NAMES = {
+  es: ['Rulo', 'Pocha', 'Tito', 'Chela', 'Coco', 'Nina', 'Lalo', 'Mimí', 'Toto', 'Lola', 'Pipo', 'Kuka'],
+  en: ['Biscuit', 'Pickles', 'Moe', 'Dottie', 'Ziggy', 'Nell', 'Bert', 'Mabel', 'Taz', 'Lulu', 'Pip', 'Kit'],
+};
 const MAX_BOTS = 7;
 const firstPerson = (game) => Math.max(0, game.players.findIndex((pl) => !pl.bot));
 function addBot(game, p) {
   if (p !== game.host) fail('Solo quien armó la sala puede sumar bots.');
-  if (game.players.filter((pl) => pl.bot).length >= MAX_BOTS) fail(`Hasta ${MAX_BOTS} bots por sala.`);
+  if (game.players.filter((pl) => pl.bot).length >= MAX_BOTS) fail('Hasta {n} bots por sala.', { n: MAX_BOTS });
   const taken = new Set([...game.players, ...game.away].map((pl) => pl.name));
-  const name = '🤖 ' + (BOT_NAMES.find((x) => !taken.has('🤖 ' + x)) || 'Bot ' + (game.players.length + 1));
+  const name = '🤖 ' + (BOT_NAMES[G.langOf(cfg(game))].find((x) => !taken.has('🤖 ' + x)) || 'Bot ' + (game.players.length + 1));
   game.players.push({ ...newPlayer(name), bot: true, ready: true });
   game.players[p].ready = false; // so the game does not start before they finish adding
-  log(game, `${game.players[p].name} sumó a ${name}.`);
+  log(game, say2('{host} sumó a {name}.', { host: game.players[p].name, name }));
   maybeStart(game);
 }
 
@@ -839,7 +859,7 @@ async function waitForNews(game, since, online, live, token, res) {
   }
 }
 
-function view(game, p, token) {
+function view(game, p, token, lang) {
   const lm = game.lastMove;
   const c = cfg(game);
   return {
@@ -849,7 +869,7 @@ function view(game, p, token) {
     deadlineIn: clockIn(game),
     players: game.players.map((pl) => ({
       name: pl.name, score: pl.score, tiles: pl.rack.length, ready: !!pl.ready, wins: pl.wins || 0, ...(pl.bot ? { bot: true } : {}),
-      // with powers: level, maná and effects are public; which powers somebody keeps is not, only how many
+      // with powers: level, mana and effects are public; which powers somebody keeps is not, only how many
       ...(c.powers && pl.fx && game.status !== 'lobby' ? { lv: G.levelFor(pl.xp, cfg(game).target), mana: pl.mana, held: pl.held.length, fx: pl.fx } : {}),
     })),
     powers: c.powers && p >= 0 && game.status !== 'lobby' && game.players[p].fx
@@ -858,7 +878,7 @@ function view(game, p, token) {
     online: game.players.map(isOnline), live: viewLive(game), liveKey: liveKey(game, token), away: !!token && game.away.some((pl) => pl.token === token),
     gameNo: game.gameNo || 0, locked: !!game.locked, results: p >= 0 ? pastGames(game) : [],
     rack: p >= 0 ? game.players[p].rack : [],
-    board: game.board, lastPlaced: game.lastPlaced, log: game.log.slice(-80).map((e) => viewEntry(e, token)),
+    board: game.board, lastPlaced: game.lastPlaced, log: game.log.slice(-80).map((e) => viewEntry(e, token, lang)),
     lastMove: lm ? { player: lm.player, words: lm.words, cross: lm.cross || [], unknown: lm.unknown || [], score: lm.score, upheld: !!lm.upheld } : null,
     vote: game.vote ? { by: game.vote.by, votes: game.vote.votes, needed: G.rejectNeeded(game.players.length) } : null,
     scoreless: game.scoreless, scorelessLimit: scorelessLimit(game),
@@ -901,16 +921,16 @@ function botDue(game) {
 // A word that is not in the dictionary: the bots reject it, when the room lets them.
 const doubtful = (game) => {
   const lm = game.lastMove;
-  return lm && !lm.upheld && G.canReject(cfg(game)) && unknownWords(lm.words).length > 0;
+  return lm && !lm.upheld && G.canReject(cfg(game)) && unknownWords(lm.words, cfg(game)).length > 0;
 };
 function botAct(game) {
   if (game.vote) {
     const i = notVoted(game);
-    return castVote(game, i, unknownWords(game.lastMove.words).length > 0);
+    return castVote(game, i, unknownWords(game.lastMove.words, cfg(game)).length > 0);
   }
   const p = game.turn, pl = game.players[p], c = cfg(game);
   if (doubtful(game) && game.lastMove.player !== p) return challenge(game, p);
-  const move = Bot.chooseMove(Bot.findMoves(game.board, pl.rack, c, wordsFor(c.bots), c.powers ? rockKeys(game) : []));
+  const move = Bot.chooseMove(Bot.findMoves(game.board, pl.rack, c, wordsFor(c.bots, c), c.powers ? rockKeys(game) : []));
   if (move) return play(game, p, move.tiles);
   if (game.bag.length >= c.rack) return exchange(game, p, pl.rack.filter((l) => l !== '?').slice(0, c.rack));
   pass(game, p);
@@ -956,14 +976,16 @@ async function serveStatic(req, res, pathname) {
   }
 }
 
-async function handleApi(req, res, url) {
+async function handleApi(req, res, url, lang) {
   const parts = url.pathname.split('/').filter(Boolean); // ['api','games',id,action]
   const token = String(req.headers['x-token'] || '');
 
   if (req.method === 'POST' && parts.length === 2 && parts[1] === 'games') {
     const body = await readBody(req);
-    const game = await createRoom([{ name: body.name }], body.config);
-    log(game, `${game.players[0].name} armó la sala.`);
+    // a room plays in the language of whoever made it, unless they chose another one
+    const config = { lang, ...(body.config && typeof body.config === 'object' ? body.config : {}) };
+    const game = await createRoom([{ name: body.name }], config, 0, lang);
+    log(game, say2('{name} armó la sala.', { name: game.players[0].name }));
     await persist(game);
     cache.set(game.id, Promise.resolve(game));
     return send(res, 200, { id: game.id, token: game.players[0].token });
@@ -971,13 +993,15 @@ async function handleApi(req, res, url) {
 
   // Do these words exist? (used to warn while a move is being put together)
   if (req.method === 'GET' && parts[1] === 'words') {
-    const list = String(url.searchParams.get('w') || '').toUpperCase().split(',').filter((w) => /^[A-ZÑ]{1,40}$/.test(w)).slice(0, 30);
-    return send(res, 200, { words: Object.fromEntries(list.map((w) => [w, WORDS.has(w)])) });
+    const dict = G.langOf(url.searchParams.get('lang'));
+    const ok = dict === 'en' ? /^[A-Z]{1,40}$/ : /^[A-ZÑ]{1,40}$/;
+    const list = String(url.searchParams.get('w') || '').toUpperCase().split(',').filter((w) => ok.test(w)).slice(0, 30);
+    return send(res, 200, { words: Object.fromEntries(list.map((w) => [w, WORDS[dict].has(w)])) });
   }
 
-  if (parts[1] !== 'games' || !parts[2]) return send(res, 404, { error: 'No encontrado' });
+  if (parts[1] !== 'games' || !parts[2]) return send(res, 404, { error: I18n.T(lang, 'No encontrado') });
   const game = await getGame(parts[2]);
-  if (!game) return send(res, 404, { error: 'No existe ninguna sala con ese código.' });
+  if (!game) return send(res, 404, { error: I18n.T(lang, 'No existe ninguna sala con ese código.') });
   const seat = (t) => (t ? game.players.findIndex((pl) => pl.token === t) : -1);
   if (seat(token) >= 0) touch(token);
   const action = parts[3];
@@ -990,9 +1014,9 @@ async function handleApi(req, res, url) {
     if (since && since === game.version) {
       return send(res, 200, { unchanged: true, version: game.version, deadlineIn: clockIn(game), online: game.players.map(isOnline), live: viewLive(game), liveKey: liveKey(game, token) });
     }
-    return send(res, 200, view(game, seat(token), token));
+    return send(res, 200, view(game, seat(token), token, lang));
   }
-  if (req.method !== 'POST') return send(res, 405, { error: 'Método no permitido' });
+  if (req.method !== 'POST') return send(res, 405, { error: I18n.T(lang, 'Método no permitido') });
 
   const body = await readBody(req);
   // saved separately: if the action then fails, the timeout still counts
@@ -1008,9 +1032,9 @@ async function handleApi(req, res, url) {
   let me = token;
   try {
     if (action === 'join') {
-      if (p >= 0) return send(res, 200, { ...view(game, p, token), token });
+      if (p >= 0) return send(res, 200, { ...view(game, p, token, lang), token });
       if (token && game.away.some((pl) => pl.token === token)) { touch(token); comeBack(game, token); extra.token = token; }
-      else extra.token = game.status === 'waiting' ? legacyJoin(game, body.name) : joinRoom(game, body.name);
+      else extra.token = game.status === 'waiting' ? legacyJoin(game, body.name, lang) : joinRoom(game, body.name, lang);
       me = extra.token;
     } else if (action === 'lobby') {
       if (p < 0) fail('No sos parte de esta partida.');
@@ -1027,21 +1051,21 @@ async function handleApi(req, res, url) {
       else if (action === 'react') react(game, p, body.id, body.emoji);
       else {
         if (p !== (game.host || 0)) fail('Solo quien armó la sala puede cerrarla.');
-        if (game.locked !== !!body.locked) log(game, `${game.players[p].name} ${body.locked ? 'cerró la sala: no entra nadie más' : 'abrió la sala de nuevo'}.`);
+        if (game.locked !== !!body.locked) log(game, say2(body.locked ? '{name} cerró la sala: no entra nadie más.' : '{name} abrió la sala de nuevo.', { name: game.players[p].name }));
         game.locked = !!body.locked;
       }
     } else if (game.status === 'lobby') {
       if (p < 0) fail('No estás en esta sala.');
       if (action === 'ready') setReady(game, p, body);
       else if (action === 'config') setConfig(game, p, body.config);
-      else if (action === 'leave') removePlayer(game, p, '$ salió de la sala.');
+      else if (action === 'leave') removePlayer(game, p, '{name} salió de la sala.');
       else if (action === 'bot') addBot(game, p);
       else if (action === 'kick') {
         if (p !== game.host) fail('Solo quien armó la sala puede sacar jugadores.');
         const i = Number(body.player);
         if (!Number.isInteger(i) || i < 0 || i >= game.players.length || i === p) fail('Jugador inválido.');
-        removePlayer(game, i, `${game.players[p].name} sacó a $ de la sala.`);
-      } else return send(res, 404, { error: 'Acción desconocida' });
+        removePlayer(game, i, '{host} sacó a {name} de la sala.', { host: game.players[p].name });
+      } else return send(res, 404, { error: I18n.T(lang, 'Acción desconocida') });
     } else {
       if (p < 0) fail('No sos parte de esta partida.');
       const free = action === 'challenge' || action === 'vote' || action === 'skip';
@@ -1060,7 +1084,7 @@ async function handleApi(req, res, url) {
       else if (action === 'pass') pass(game, p);
       else if (action === 'vote' || (action === 'challenge' && game.vote)) castVote(game, p, !!body.reject);
       else if (action === 'challenge') challenge(game, p);
-      else return send(res, 404, { error: 'Acción desconocida' });
+      else return send(res, 404, { error: I18n.T(lang, 'Acción desconocida') });
     }
   } catch (e) {
     // put the game back as it was if something failed halfway
@@ -1072,21 +1096,23 @@ async function handleApi(req, res, url) {
   wake(game);
   await persist(game);
   botsGo(game);
-  return send(res, 200, { ...view(game, seat(me), me), ...extra });
+  return send(res, 200, { ...view(game, seat(me), me, lang), ...extra });
 }
 
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
+  // the language the player reads the site in; without it (old pages, tests) Spanish
+  const lang = I18n.lang(req.headers['x-lang']);
   try {
     if (url.pathname === '/healthz') return send(res, 200, { ok: true });
-    if (url.pathname.startsWith('/api/')) return await handleApi(req, res, url);
+    if (url.pathname.startsWith('/api/')) return await handleApi(req, res, url, lang);
     if (req.method === 'GET') return await serveStatic(req, res, url.pathname);
-    send(res, 404, { error: 'No encontrado' });
+    send(res, 404, { error: I18n.T(lang, 'No encontrado') });
   } catch (e) {
-    if (e instanceof UserError) return send(res, 400, { error: e.message });
+    if (e instanceof UserError) return send(res, 400, { error: I18n.T(lang, e.text, e.params) });
     console.error(e);
-    send(res, 500, { error: 'Error del servidor. Probá de nuevo.' });
+    send(res, 500, { error: I18n.T(lang, 'Error del servidor. Probá de nuevo.') });
   }
 });
 
-server.listen(PORT, () => console.log(`Palabrazo on http://localhost:${PORT} (${BUCKET ? 'GCS: ' + BUCKET : 'local disk'}, ${WORDS.size} words)`));
+server.listen(PORT, () => console.log(`Wordaze on http://localhost:${PORT} (${BUCKET ? 'GCS: ' + BUCKET : 'local disk'}, ${WORDS.es.size} + ${WORDS.en.size} words)`));
