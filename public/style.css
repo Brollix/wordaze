@@ -173,7 +173,7 @@ main:has(#game:not([hidden])) { max-width: none; }
 
 /* ---- rules: a window on top of the page */
 .rules-btn { margin-left: auto; padding: 5px 12px; font-size: 14px; }
-.home-rules { display: block; margin: 14px auto 0; padding: 6px 12px; text-align: center; font-size: 15px; }
+.home-extra { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
 .modal.rules { z-index: 48; }
 .modal.rules .box { width: min(780px, 100%); max-height: min(760px, calc(100vh - 32px)); padding: 0; display: flex; flex-direction: column; overflow: hidden; outline: 0; animation: rise .18s ease-out; }
 @supports (height: 100dvh) { .modal.rules .box { max-height: min(760px, calc(100dvh - 32px)); } }
