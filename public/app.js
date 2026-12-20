@@ -14,6 +14,46 @@ const local = {
 const myName = () => localStorage.getItem('palabrazo.name') || '';
 const saveName = (n) => localStorage.setItem('palabrazo.name', n);
 
+// ---------------------------------------------------------------- language
+// The site's language: what the person chose, or else their browser's. English unless it is Spanish.
+let LANG = I18n.lang(localStorage.getItem('palabrazo.lang') || (/^es/i.test(navigator.language || '') ? 'es' : 'en'));
+const tx = (text, params) => I18n.T(LANG, text, params);
+const brand = () => (LANG === 'en' ? 'Wordaze' : 'Palabrazo');
+// The room's language: its dictionary and its tiles.
+const roomLang = () => Game.langOf(S.g && S.g.config);
+// Texts written in the page itself. The Spanish original is kept, to translate it again.
+function applyStatic() {
+  document.documentElement.lang = LANG;
+  for (const el of document.querySelectorAll('[data-i18n]')) {
+    if (el._es == null) el._es = el.innerHTML;
+    el.innerHTML = tx(el._es);
+  }
+  for (const el of document.querySelectorAll('[data-i18n-attr]')) {
+    el._esAttr = el._esAttr || {};
+    for (const a of el.dataset.i18nAttr.split(',')) {
+      if (el._esAttr[a] == null) el._esAttr[a] = el.getAttribute(a) || '';
+      el.setAttribute(a, tx(el._esAttr[a]));
+    }
+  }
+  $('#brand').textContent = brand();
+  $('#langBtn').textContent = $('#homeLang').textContent = LANG === 'en' ? '🌐 Español' : '🌐 English';
+  $('#langBtn').lang = $('#homeLang').lang = LANG === 'en' ? 'es' : 'en';
+}
+function setLang(l) {
+  LANG = I18n.lang(l);
+  localStorage.setItem('palabrazo.lang', LANG);
+  applyStatic();
+  renderSound();
+  sizeChat(document.documentElement.classList.contains('chat-big'));
+  if (rulesOpen()) rulesTab($('#goalBody').hidden ? 'how' : 'goal');
+  if (!S.id) { document.title = brand(); return renderHome(); }
+  // The server writes the feed in the language it is asked in: ask for everything again.
+  S.version = 0; S.loop++;
+  if (S.ctl) S.ctl.abort();
+  if (S.g) render();
+  poll(S.loop);
+}
+
 // ---------------------------------------------------------------- state
 const S = {
   id: null, token: null, g: null, version: 0, loop: 0,
@@ -40,10 +80,10 @@ async function api(path, body, token = S.token, signal) {
   const r = await fetch('/api' + path, {
     signal,
     method: body !== undefined ? 'POST' : 'GET',
-    headers: { 'Content-Type': 'application/json', 'X-Token': token || '' },
+    headers: { 'Content-Type': 'application/json', 'X-Token': token || '', 'X-Lang': LANG },
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
-  const j = await r.json().catch(() => ({ error: 'Error de conexión.' }));
+  const j = await r.json().catch(() => ({ error: tx('Error de conexión.') }));
   if (!r.ok) { const e = new Error(j.error || 'Error ' + r.status); e.status = r.status; throw e; }
   return j;
 }
@@ -78,17 +118,17 @@ function modal(msg, buttons, bodyEl) {
     if (focus) focus.focus();
   });
 }
-const confirmAsk = (msg, yes, cls = 'primary') => modal(msg, [{ label: 'Cancelar', value: false }, { label: yes, value: true, cls }]);
+const confirmAsk = (msg, yes, cls = 'primary') => modal(msg, [{ label: tx('Cancelar'), value: false }, { label: yes, value: true, cls }]);
 function pickLetter() {
   const grid = document.createElement('div');
   grid.className = 'letters';
-  for (const l of Game.LETTERS) {
+  for (const l of Game.lettersFor(roomLang())) {
     const b = document.createElement('button');
     b.textContent = l;
     b.onclick = () => grid.dispatchEvent(new CustomEvent('pick', { detail: l }));
     grid.append(b);
   }
-  return modal('¿Qué letra querés que sea el comodín?', [{ label: 'Cancelar', value: null }], grid);
+  return modal(tx('¿Qué letra querés que sea el comodín?'), [{ label: tx('Cancelar'), value: null }], grid);
 }
 const modalOpen = () => !$('#modal').hidden || rulesOpen();
 
@@ -109,7 +149,8 @@ function rulesTab(tab) {
   if (!hasGoal()) tab = 'how';
   $('#rulesTabs').hidden = !hasGoal();
   for (const b of $('#rulesTabs').children) b.setAttribute('aria-selected', String(b.dataset.tab === tab));
-  $('#howBody').hidden = tab !== 'how';
+  $('#howBody').hidden = tab !== 'how' || LANG === 'en';
+  $('#howBodyEn').hidden = tab !== 'how' || LANG !== 'en';
   $('#goalBody').hidden = tab !== 'goal';
   $('#rules .rules-body').scrollTop = 0;
 }
@@ -142,10 +183,10 @@ function route() {
   openChat(false);
   openPanel(false);
   openRules(false);
-  $('#roomInfo').textContent = 'Sala'; $('#roomSub').hidden = true;
+  $('#roomInfo').textContent = tx('Sala'); $('#roomSub').hidden = true;
   for (const b of ['#copyGameLink', '#panelDanger']) $(b).hidden = true;
   $('#chatLog').innerHTML = ''; $('#chatLog')._html = null; $('#chatBadge').hidden = true;
-  document.title = 'Palabrazo';
+  document.title = brand();
   if (!id) return renderHome();
   const saved = local.get(id) || {};
   S.token = saved.token || null;
@@ -154,12 +195,12 @@ function route() {
   if (S.autoJoin !== id) S.autoJoin = null;
   const roomish = id.length === 4 && !['playing', 'finished'].includes(saved.status);
   show(roomish ? 'lobby' : 'game');
-  if (roomish) { $('#roomCode').textContent = id.toUpperCase(); $('#lobbyPlayers').innerHTML = '<li class="muted">Cargando…</li>'; }
+  if (roomish) { $('#roomCode').textContent = id.toUpperCase(); $('#lobbyPlayers').innerHTML = `<li class="muted">${tx('Cargando…')}</li>`; }
   B = null;
   setWindow(windowFor(null));
   resetZoom();
   S.fitPending = true;
-  $('#players').innerHTML = '<div class="muted">Cargando…</div>'; $('#players')._html = $('#players')._turn = null;
+  $('#players').innerHTML = `<div class="muted">${tx('Cargando…')}</div>`; $('#players')._html = $('#players')._turn = null;
   poll(S.loop);
 }
 window.addEventListener('hashchange', route);
@@ -193,7 +234,7 @@ async function poll(loop) {
     } catch (e) {
       if (loop !== S.loop) return;
       if (e.status === 404) { show('missing'); return; }
-      if (++fails > 1) $('#netStatus').textContent = 'Reconectando…';
+      if (++fails > 1) $('#netStatus').textContent = tx('Reconectando…');
     } finally { clearTimeout(timer); }
     // An early answer without news means the server is not holding requests: do not hammer it.
     await sleep(fails ? 4000 : idle ? 30000 : changed || Date.now() - asked > 2000 ? 100 : 2000);
@@ -214,8 +255,8 @@ function apply(g) {
   const fx = (pl) => (pl && pl.fx) || {};
   if (prev && prev.id === g.id && g.you >= 0 && prev.you === g.you) {
     const was = fx(prev.players[g.you]), now = fx(g.players[g.you]);
-    if (now.frozen && !was.frozen) toast('❄️ Te congelaron: perdés tu próximo turno.');
-    else if (now.tax && !was.tax) toast('💸 Te cobraron impuesto: tu próxima palabra vale la mitad.');
+    if (now.frozen && !was.frozen) toast(tx('❄️ Te congelaron: perdés tu próximo turno.'));
+    else if (now.tax && !was.tax) toast(tx('💸 Te cobraron impuesto: tu próxima palabra vale la mitad.'));
   }
   S.shown = JSON.stringify(doing((g.live || []).find((x) => x.p === g.you)));
   if (g.status !== 'lobby') S.cfg = S.want = null;
@@ -230,22 +271,22 @@ function apply(g) {
   if (S.fitPending && section === 'game') { S.fitPending = false; fitTiles(); }
   if (g.you >= 0) {
     const names = g.players.map((p) => p.name).join(g.players.length === 2 ? ' vs ' : ', ');
-    local.set(g.id, { label: g.status === 'lobby' ? `Sala ${g.id} · ${names}` : names + (g.status === 'waiting' ? ' (esperando)' : ''), ts: Date.now(), status: g.status, host: g.you === g.host });
+    local.set(g.id, { names, ts: Date.now(), status: g.status, host: g.you === g.host });
   }
   if (prev && prev.id === g.id) {
-    if (prev.status === 'lobby' && g.status === 'playing') { toast('¡Arrancó la partida!'); if (navigator.vibrate) navigator.vibrate(100); }
-    else if (prev.status === 'finished' && g.status === 'lobby') toast('De vuelta en la sala: pónganse listos para la próxima.');
-    else if (prev.status === 'finished' && g.status === 'playing') toast('Se rechazó la última jugada: la partida sigue.');
-    else if (g.status === 'lobby' && prev.configRev !== g.configRev && g.you !== g.host && g.you >= 0 && prev.you >= 0 && prev.players[prev.you].ready) toast(`${g.players[g.host].name} cambió la configuración: volvé a ponerte listo.`);
-    else if (g.status === 'lobby' && prev.you >= 0 && g.you < 0 && !g.away && !S.leaving) toast('Te sacaron de la sala.');
+    if (prev.status === 'lobby' && g.status === 'playing') { toast(tx('¡Arrancó la partida!')); if (navigator.vibrate) navigator.vibrate(100); }
+    else if (prev.status === 'finished' && g.status === 'lobby') toast(tx('De vuelta en la sala: pónganse listos para la próxima.'));
+    else if (prev.status === 'finished' && g.status === 'playing') toast(tx('Se rechazó la última jugada: la partida sigue.'));
+    else if (g.status === 'lobby' && prev.configRev !== g.configRev && g.you !== g.host && g.you >= 0 && prev.you >= 0 && prev.players[prev.you].ready) toast(tx('{name} cambió la configuración: volvé a ponerte listo.', { name: g.players[g.host].name }));
+    else if (g.status === 'lobby' && prev.you >= 0 && g.you < 0 && !g.away && !S.leaving) toast(tx('Te sacaron de la sala.'));
   }
   // vote: tell the player when it starts and how it ended
   if (prev && prev.id === g.id) {
     if (g.vote && !prev.vote && g.vote.by !== g.you) {
-      toast(`${g.players[g.vote.by].name} quiere rechazar la última jugada.`);
+      toast(tx('{name} quiere rechazar la última jugada.', { name: g.players[g.vote.by].name }));
       if (navigator.vibrate) navigator.vibrate([100, 60, 100]);
     } else if (prev.vote && !g.vote) {
-      const e = [...g.log].reverse().find((x) => !x.who && /^(Por votación|La jugada )/.test(x.text));
+      const e = [...g.log].reverse().find((x) => !x.who && x.verdict);
       if (e) toast(e.text);
     }
   }
@@ -253,9 +294,9 @@ function apply(g) {
   if (g.away) joinRoom();
   else if (g.status !== 'waiting' && !g.locked && g.you < 0 && S.autoJoin === g.id && myName()) { S.autoJoin = null; joinRoom(myName()); }
   const mine = g.status === 'playing' && g.turn === g.you;
-  document.title = (mine ? '● Tu turno — ' : '') + 'Palabrazo';
+  document.title = (mine ? tx('● Tu turno — ') : '') + brand();
   if (prev && mine && !(prev.status === 'playing' && prev.turn === prev.you)) {
-    toast('¡Te toca!');
+    toast(tx('¡Te toca!'));
     if (navigator.vibrate) navigator.vibrate(150);
     S.arrive = true;
     setTimeout(() => { S.arrive = false; $('#turnbar').classList.remove('arrive'); }, 2200);
@@ -355,14 +396,19 @@ function renderMyGames() {
   const games = Object.entries(local.all()).filter(([, v]) => v.token).sort((a, b) => (b[1].ts || 0) - (a[1].ts || 0)).slice(0, 12);
   renderCreate();
   $('#myGamesCard').hidden = !games.length;
-  $('#myGames').innerHTML = games.map(([id, v]) => `<li><a href="#g=${esc(id)}"><span>${esc(v.label || id)}</span><span class="when">${{ finished: 'terminada', waiting: 'esperando', lobby: 'en sala' }[v.status] || 'en curso'}</span></a></li>`).join('');
+  $('#myGames').innerHTML = games.map(([id, v]) => `<li><a href="#g=${esc(id)}"><span>${esc(gameLabel(id, v))}</span><span class="when">${tx({ finished: 'terminada', waiting: 'esperando', lobby: 'en sala' }[v.status] || 'en curso')}</span></a></li>`).join('');
+}
+// The names are stored and the words around them are put in the language of the moment.
+function gameLabel(id, v) {
+  if (v.names == null) return v.label || id;
+  return v.status === 'lobby' ? tx('Sala {id} · {names}', { id, names: v.names }) : v.names + (v.status === 'waiting' ? tx(' (esperando)') : '');
 }
 // If you already have a room that has not started, go back to it instead of creating another.
 const myRooms = () => Object.entries(local.all()).filter(([, v]) => v.token && v.status === 'lobby' && v.host !== false).sort((a, b) => (b[1].ts || 0) - (a[1].ts || 0));
 function renderCreate() {
   const r = myRooms()[0];
-  $('#createBtn').textContent = r ? `Volver a tu sala ${r[0]}` : 'Armar una sala';
-  $('#createOr').textContent = r ? 'ya tenés una sala armada' : 'o armá una sala nueva';
+  $('#createBtn').textContent = r ? tx('Volver a tu sala {id}', { id: r[0] }) : tx('Armar una sala');
+  $('#createOr').textContent = r ? tx('ya tenés una sala armada') : tx('o armá una sala nueva');
 }
 // What is stored may be stale (started, kicked, gone), so it is checked with the server.
 async function findMyRoom() {
@@ -385,19 +431,19 @@ $('#createBtn').onclick = async () => {
     const had = myRooms().length > 0;
     const open = await findMyRoom();
     if (open) { location.hash = 'g=' + open; return; }
-    if (had) { renderMyGames(); return toast('Esa sala ya no está abierta. Podés armar otra.'); }
+    if (had) { renderMyGames(); return toast(tx('Esa sala ya no está abierta. Podés armar otra.')); }
     const name = $('#homeName').value.trim();
-    if (!name) { $('#homeName').focus(); return toast('Poné tu nombre.'); }
+    if (!name) { $('#homeName').focus(); return toast(tx('Poné tu nombre.')); }
     saveName(name);
-    const { id, token } = await api('/games', { name });
-    local.set(id, { token, ts: Date.now(), label: `Sala ${id} · ${name}`, status: 'lobby', host: true });
+    const { id, token } = await api('/games', { name, config: { lang: LANG } });
+    local.set(id, { token, ts: Date.now(), names: name, status: 'lobby', host: true });
     location.hash = 'g=' + id;
   } catch (e) { toast(e.message); } finally { btn.disabled = false; }
 };
 $('#homeName').onkeydown = (e) => { if (e.key === 'Enter') $($('#homeCode').value.trim() ? '#codeBtn' : '#createBtn').click(); };
 $('#codeBtn').onclick = () => {
   const code = $('#homeCode').value.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
-  if (code.length !== 4) { $('#homeCode').focus(); return toast('El código tiene 4 letras o números.'); }
+  if (code.length !== 4) { $('#homeCode').focus(); return toast(tx('El código tiene 4 letras o números.')); }
   const name = $('#homeName').value.trim();
   if (name) saveName(name);
   S.autoJoin = code;
@@ -412,14 +458,15 @@ const roomLink = () => `${location.origin}/#g=${S.g.id}`;
 const canShare = () => !!navigator.share && matchMedia('(hover: none) and (pointer: coarse)').matches;
 // What can be configured, in display order.
 const CFG_UI = [
-  { k: 'target', label: 'Puntaje para ganar', hint: (c, n) => `${winText(c)}. La bolsa se calcula sola: <b>${Game.bagSize(c, n)}</b> fichas para ${Math.max(2, n)} jugadores.` },
+  { k: 'lang', label: 'Idioma de la sala', opts: { en: 'English', es: 'Español' }, hint: () => tx('Las palabras que valen, las fichas y lo que juegan los bots.') },
+  { k: 'target', label: 'Puntaje para ganar', hint: (c, n) => tx('{win}. La bolsa se calcula sola: <b>{bag}</b> fichas para {n} jugadores.', { win: winText(c), bag: Game.bagSize(c, n), n: Math.max(2, n) }) },
   { k: 'rack', label: 'Fichas en el atril' },
-  { k: 'turnTime', label: 'Tiempo por turno', fmt: (v) => (v ? (v % 60 ? v + ' s' : v / 60 + ' min') : 'Sin límite'), hint: timeText },
-  { k: 'blanks', label: 'Comodines', fmt: (v, c, n) => (v ? `${{ 2: 'Normal', 4: 'Muchos' }[v]} (${Game.bagCounts({ ...c, blanks: v }, n)['?']})` : 'Ninguno') },
-  { k: 'bingo', label: 'Premio por usar todas las fichas', fmt: (v) => (v ? '+' + v : 'Sin premio') },
-  { k: 'powers', label: 'Poderes', fmt: (v) => (v ? 'Con poderes' : 'Sin poderes'), hint: (c) => (c.powers ? 'Tus puntos te dan maná ✨ y experiencia: subís de nivel y comprás poderes y ataques. Las casillas ⚡ regalan uno sorpresa.' : '') },
-  { k: 'bots', label: 'Nivel de los bots', show: (g) => g.players.some((p) => p.bot), opts: { easy: 'Fácil', normal: 'Normal', hard: 'Difícil' }, hint: (c) => BOTS_TXT[c.bots] },
-  { k: 'dict', label: 'Diccionario', opts: { strict: 'Estricto', warn: 'Solo avisa', off: 'Sin diccionario' }, hint: (c) => DICT_TXT[c.dict] },
+  { k: 'turnTime', label: 'Tiempo por turno', fmt: (v) => (v ? (v % 60 ? v + ' s' : v / 60 + ' min') : tx('Sin límite')), hint: timeText },
+  { k: 'blanks', label: 'Comodines', fmt: (v, c, n) => (v ? `${tx({ 2: 'Normal', 4: 'Muchos' }[v])} (${Game.bagCounts({ ...c, blanks: v }, n)['?']})` : tx('Ninguno')) },
+  { k: 'bingo', label: 'Premio por usar todas las fichas', fmt: (v) => (v ? '+' + v : tx('Sin premio')) },
+  { k: 'powers', label: 'Poderes', fmt: (v) => tx(v ? 'Con poderes' : 'Sin poderes'), hint: (c) => (c.powers ? tx('Tus puntos te dan maná ✨ y experiencia: subís de nivel y comprás poderes y ataques. Las casillas ⚡ regalan uno sorpresa.') : '') },
+  { k: 'bots', label: 'Nivel de los bots', show: (g) => g.players.some((p) => p.bot), opts: { easy: 'Fácil', normal: 'Normal', hard: 'Difícil' }, hint: (c) => tx(BOTS_TXT[c.bots]) },
+  { k: 'dict', label: 'Diccionario', opts: { strict: 'Estricto', warn: 'Solo avisa', off: 'Sin diccionario' }, hint: (c) => tx(DICT_TXT[c.dict]) },
 ];
 const BOTS_TXT = {
   easy: 'Conocen unas <b>3.000</b> palabras: las de todos los días.',
@@ -435,12 +482,12 @@ function timeText(c, n) {
   if (!c.turnTime) return '';
   const min = Math.max(5, Math.round(Game.gameTime(c, n) / 300) * 5), h = Math.floor(min / 60), m = min % 60;
   const time = [h && `${h} h`, m && `${m} min`].filter(Boolean).join(' ');
-  return `Duración estimada: <b>${time}</b> si todos usan todo su tiempo (${Math.max(2, n)} jugadores, unos ${Game.roundsFor(c)} turnos cada uno).`;
+  return tx('Duración estimada: <b>{time}</b> si todos usan todo su tiempo ({n} jugadores, unos {turns} turnos cada uno).', { time, n: Math.max(2, n), turns: Game.roundsFor(c) });
 }
 function winText(c) {
-  if (Game.winMode(c) === 'target') return `Gana el primero que llega a <b>${c.target}</b> puntos`;
-  if (c.win === 'rounds') return `Gana quien tenga más puntos después de <b>${c.rounds}</b> rondas`;
-  return 'Gana quien tenga más puntos cuando se terminan las fichas';
+  if (Game.winMode(c) === 'target') return tx('Gana el primero que llega a <b>{n}</b> puntos', { n: c.target });
+  if (c.win === 'rounds') return tx('Gana quien tenga más puntos después de <b>{n}</b> rondas', { n: c.rounds });
+  return tx('Gana quien tenga más puntos cuando se terminan las fichas');
 }
 function renderLobby() {
   const g = S.g, n = g.players.length;
@@ -452,12 +499,12 @@ function renderLobby() {
   $('#roomCode').textContent = g.id;
   $('#roomLink').value = roomLink();
   $('#shareRoom').hidden = !canShare();
-  document.title = `Sala ${g.id} — Palabrazo`;
+  document.title = `${tx('Sala')} ${g.id} — ${brand()}`;
   $('#roomGame').hidden = !g.gameNo;
-  $('#roomGame').innerHTML = `Misma sala, mismo link · <b>Partida ${g.gameNo + 1}</b>`;
+  $('#roomGame').innerHTML = tx('Misma sala, mismo link · <b>Partida {n}</b>', { n: g.gameNo + 1 });
   // Final scores of every game played in this room, newest first. Only for the people in it.
   const past = g.results || [];
-  const pastHtml = past.length ? `<h3>Partidas anteriores</h3><ol>${past.slice().reverse().map((r) => `<li><span class="pno">${r.no}</span><span class="prank">${r.ranking.map((p) => `<span class="${p.win ? 'pwin' : ''}">${p.win ? '🏆 ' : ''}${esc(p.name)} <b>${p.score}</b></span>`).join('')}</span></li>`).join('')}</ol>` : '';
+  const pastHtml = past.length ? `<h3>${tx('Partidas anteriores')}</h3><ol>${past.slice().reverse().map((r) => `<li><span class="pno">${r.no}</span><span class="prank">${r.ranking.map((p) => `<span class="${p.win ? 'pwin' : ''}">${p.win ? '🏆 ' : ''}${esc(p.name)} <b>${p.score}</b></span>`).join('')}</span></li>`).join('')}</ol>` : '';
   const pg = $('#pastGames');
   pg.hidden = !pastHtml;
   if (pg._html !== pastHtml) { pg.innerHTML = pastHtml; pg._html = pastHtml; }
@@ -466,15 +513,15 @@ function renderLobby() {
   $('#lobbyJoin').hidden = g.you >= 0 || g.locked || g.away;
   if (g.you < 0) {
     if (!$('#lobbyName').value) $('#lobbyName').value = myName();
-    $('#lobbyJoinBtn').textContent = 'Entrar a la sala';
+    $('#lobbyJoinBtn').textContent = tx('Entrar a la sala');
   }
   $('#lobbyCount').textContent = String(n);
   const html = players.map((p, i) => `<li class="${p.ready ? 'ready' : ''}${i === g.you ? ' me' : ''}${g.online[i] ? '' : ' off'}">
-      <span class="lname">${i === g.host ? '<span title="Arma la configuración">👑</span> ' : ''}${esc(p.name)}${i === g.you ? ' <small>(vos)</small>' : ''}</span>
-      ${p.wins ? `<span class="wins" title="Partidas ganadas en esta sala">🏆 ${p.wins}</span>` : ''}
-      <span class="lstate">${!g.online[i] ? '💤 Desconectado' : p.ready ? '✓ Listo' : 'Esperando…'}</span>
-      ${host && i !== g.you ? `<button class="kick" data-kick="${i}" title="Sacar de la sala" aria-label="Sacar a ${esc(p.name)}">✕</button>` : ''}
-    </li>`).join('') + (n < 2 ? '<li class="slot muted">Esperando que entre alguien más</li>' : '');
+      <span class="lname">${i === g.host ? `<span title="${tx('Arma la configuración')}">👑</span> ` : ''}${esc(p.name)}${i === g.you ? ` <small>${tx('(vos)')}</small>` : ''}</span>
+      ${p.wins ? `<span class="wins" title="${tx('Partidas ganadas en esta sala')}">🏆 ${p.wins}</span>` : ''}
+      <span class="lstate">${tx(!g.online[i] ? '💤 Desconectado' : p.ready ? '✓ Listo' : 'Esperando…')}</span>
+      ${host && i !== g.you ? `<button class="kick" data-kick="${i}" title="${tx('Sacar de la sala')}" aria-label="${tx('Sacar a {name}', { name: esc(p.name) })}">✕</button>` : ''}
+    </li>`).join('') + (n < 2 ? `<li class="slot muted">${tx('Esperando que entre alguien más')}</li>` : '');
   const lp = $('#lobbyPlayers');
   if (lp._html !== html) { lp.innerHTML = html; lp._html = html; }
   $('#addBotBtn').hidden = !host;
@@ -485,26 +532,26 @@ function renderLobby() {
   const ready = people.filter((p) => p.ready).length;
   const need = Game.readyNeeded(people.length, here.length);
   $('#readyInfo').innerHTML = here.length < 2
-    ? 'Hacen falta al menos 2 jugadores para arrancar.'
-    : `<div><b>${ready} de ${people.length}</b> listos · arranca cuando estén listos <b>${need}</b>${people.length < here.length ? '' : ' (el 75%)'}</div><span class="meter"><i style="width:${Math.min(100, (ready / need) * 100)}%"></i></span>`;
+    ? tx('Hacen falta al menos 2 jugadores para arrancar.')
+    : `<div>${tx('<b>{ready} de {all}</b> listos · arranca cuando estén listos <b>{need}</b>', { ready, all: people.length, need })}${people.length < here.length ? '' : tx(' (el 75%)')}</div><span class="meter"><i style="width:${Math.min(100, (ready / need) * 100)}%"></i></span>`;
   const rb = $('#readyBtn');
   rb.hidden = g.you < 0;
   if (me) {
-    rb.textContent = me.ready ? 'Ya no estoy listo' : '¡Estoy listo!';
+    rb.textContent = tx(me.ready ? 'Ya no estoy listo' : '¡Estoy listo!');
     rb.className = 'btn big ' + (me.ready ? 'ready-on' : 'primary');
   }
 
-  $('#cfgNote').innerHTML = open ? 'Vos elegís cómo se juega y los demás lo van viendo. Si cambiás algo, tienen que volver a ponerse listos.'
-    : host ? 'Para cambiar algo, tocá <b>Ya no estoy listo</b>.'
-    : `La configuración la elige <b>${esc(boss ? boss.name : '')}</b>.`;
+  $('#cfgNote').innerHTML = open ? tx('Vos elegís cómo se juega y los demás lo van viendo. Si cambiás algo, tienen que volver a ponerse listos.')
+    : host ? tx('Para cambiar algo, tocá <b>Ya no estoy listo</b>.')
+    : tx('La configuración la elige <b>{name}</b>.', { name: esc(boss ? boss.name : '') });
   const form = CFG_UI.filter((u) => !u.show || u.show(g)).map((u) => {
     const chips = Game.OPTIONS[u.k].map((v) => {
-      const label = u.opts ? u.opts[v] : u.fmt ? u.fmt(v, c, n) : String(v);
+      const label = u.opts ? tx(u.opts[v]) : u.fmt ? u.fmt(v, c, n) : String(v);
       return `<button class="chip${c[u.k] === v ? ' on' : ''}" data-k="${u.k}" data-v='${JSON.stringify(v)}' ${open ? '' : 'disabled'}>${esc(label)}</button>`;
     }).join('');
     const tip = u.hint ? u.hint(c, n) : '';
     const extra = tip ? `<div class="cfg-hint">${tip}</div>` : '';
-    return `<div class="cfg-row"><div class="cfg-label">${u.label}</div><div class="chips">${chips}</div>${extra}</div>`;
+    return `<div class="cfg-row"><div class="cfg-label">${tx(u.label)}</div><div class="chips">${chips}</div>${extra}</div>`;
   }).join('');
   const cf = $('#cfgForm');
   cf.classList.toggle('readonly', !open);
@@ -522,7 +569,7 @@ async function joinRoom(name) {
 }
 $('#lobbyJoinBtn').onclick = () => {
   const name = $('#lobbyName').value.trim();
-  if (!name) { $('#lobbyName').focus(); return toast('Poné tu nombre.'); }
+  if (!name) { $('#lobbyName').focus(); return toast(tx('Poné tu nombre.')); }
   saveName(name);
   joinRoom(name);
 };
@@ -561,7 +608,7 @@ async function syncRoom(id) {
       if (S.want === ready) S.want = null;
       if (S.cfg === sent) S.cfg = null;
       apply(res);
-      if (ready && res.status === 'lobby' && res.you >= 0 && !res.players[res.you].ready) toast('Justo cambió la configuración: mirala y volvé a ponerte listo.');
+      if (ready && res.status === 'lobby' && res.you >= 0 && !res.players[res.you].ready) toast(tx('Justo cambió la configuración: mirala y volvé a ponerte listo.'));
     }
   } catch (e) {
     if (S.id !== id) return;
@@ -586,11 +633,11 @@ $('#lobbyPlayers').addEventListener('click', async (e) => {
   if (!b) return;
   const i = +b.dataset.kick;
   const who = S.g.players[i];
-  if (who && await confirmAsk(`¿Sacar a <b>${esc(who.name)}</b> de la sala?`, 'Sacar', 'danger')) act('kick', { player: i });
+  if (who && await confirmAsk(tx('¿Sacar a <b>{name}</b> de la sala?', { name: esc(who.name) }), tx('Sacar'), 'danger')) act('kick', { player: i });
 });
 $('#addBotBtn').onclick = () => act('bot');
 $('#leaveRoom').onclick = async () => {
-  if (!(await confirmAsk('¿Salir de la sala?', 'Salir', 'danger'))) return;
+  if (!(await confirmAsk(tx('¿Salir de la sala?'), tx('Salir'), 'danger'))) return;
   S.leaving = true;
   const res = await act('leave');
   S.leaving = false;
@@ -599,15 +646,15 @@ $('#leaveRoom').onclick = async () => {
 const toggleLock = () => act('lock', { locked: !S.g.locked });
 $('#lockRoom').onclick = toggleLock;
 $('#copyGameLink').onclick = async () => {
-  try { await navigator.clipboard.writeText(roomLink()); toast('Link de la sala copiado.'); }
+  try { await navigator.clipboard.writeText(roomLink()); toast(tx('Link de la sala copiado.')); }
   catch { toast(roomLink()); }
 };
 $('#copyRoomLink').onclick = async () => {
-  try { await navigator.clipboard.writeText($('#roomLink').value); toast('Link copiado.'); }
-  catch { $('#roomLink').select(); toast('Copialo con Ctrl+C.'); }
+  try { await navigator.clipboard.writeText($('#roomLink').value); toast(tx('Link copiado.')); }
+  catch { $('#roomLink').select(); toast(tx('Copialo con Ctrl+C.')); }
 };
 $('#shareRoom').onclick = () => {
-  navigator.share({ title: 'Palabrazo', text: `¿Jugamos Palabrazo? Sala ${S.g.id}`, url: roomLink() }).catch(() => {});
+  navigator.share({ title: brand(), text: tx('¿Jugamos {brand}? Sala {id}', { brand: brand(), id: S.g.id }), url: roomLink() }).catch(() => {});
 };
 
 // ---------------------------------------------------------------- side panel
@@ -625,27 +672,28 @@ function openPanel(on) {
 }
 function renderPanel() {
   const g = S.g, lobby = g.status === 'lobby', host = !g.legacy && g.you >= 0 && g.you === g.host;
-  $('#roomInfo').textContent = g.legacy ? 'Partida' : `Sala ${g.id}`;
-  const sub = [!lobby && g.gameNo && `Partida ${g.gameNo}`, g.locked && '🔒 cerrada'].filter(Boolean).join(' · ');
+  $('#roomInfo').textContent = g.legacy ? tx('Partida') : `${tx('Sala')} ${g.id}`;
+  const sub = [!lobby && g.gameNo && `${tx('Partida')} ${g.gameNo}`, g.locked && tx('🔒 cerrada')].filter(Boolean).join(' · ');
   $('#roomSub').hidden = !sub;
   $('#roomSub').textContent = sub;
   $('#copyGameLink').hidden = g.legacy || g.locked || lobby; // the room has its own, next to the code
   $('#lockRoom').hidden = !host;
-  $('#lockRoom').textContent = g.locked ? 'Abrir la sala' : 'Cerrar la sala';
+  $('#lockRoom').textContent = tx(g.locked ? 'Abrir la sala' : 'Cerrar la sala');
   $('#lockRoom').classList.toggle('danger', !g.locked);
   $('#leaveRoom').hidden = !lobby || g.you < 0;
   $('#panelDanger').hidden = $('#lockRoom').hidden && $('#leaveRoom').hidden;
 }
 $('#menuBtn').onclick = () => openPanel(!panelOpen());
 $('#panelClose').onclick = $('#panelShade').onclick = () => openPanel(false);
-panel.addEventListener('click', (e) => { if (e.target.closest('.btn') && !e.target.closest('#soundBtn')) openPanel(false); });
+panel.addEventListener('click', (e) => { if (e.target.closest('.btn') && !e.target.closest('#soundBtn, #langBtn')) openPanel(false); });
 function renderSound() {
   const on = Fx.soundOn();
-  $('#soundBtn').textContent = on ? '🔊 Sonido: sí' : '🔇 Sonido: no';
+  $('#soundBtn').textContent = tx(on ? '🔊 Sonido: sí' : '🔇 Sonido: no');
   $('#soundBtn').setAttribute('aria-pressed', String(on));
 }
 renderSound();
 $('#soundBtn').onclick = () => { Fx.setSound(!Fx.soundOn()); renderSound(); };
+$('#langBtn').onclick = $('#homeLang').onclick = () => setLang(LANG === 'en' ? 'es' : 'en');
 $('#goal').onclick = () => openRules(true, 'goal');
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape' || !panelOpen() || modalOpen()) return;
@@ -685,14 +733,14 @@ function renderChat() {
   const can = g.you >= 0;
   $('#chatForm').hidden = !can;
   const typing = others().filter((x) => x.typing).map((x) => g.players[x.p].name);
-  $('#chatTyping').textContent = !typing.length ? '' : typing.length === 1 ? `${typing[0]} está escribiendo…`
-    : typing.length === 2 ? `${typing.join(' y ')} están escribiendo…` : `${typing.length} personas están escribiendo…`;
+  $('#chatTyping').textContent = !typing.length ? '' : typing.length === 1 ? tx('{name} está escribiendo…', { name: typing[0] })
+    : typing.length === 2 ? tx('{names} están escribiendo…', { names: I18n.list(LANG, typing) }) : tx('{n} personas están escribiendo…', { n: typing.length });
   const html = [...g.log].reverse().map((e) => {
     const chips = (e.r || []).map((x) => `<button class="rx${x.mine ? ' on' : ''}" data-e="${x.e}" title="${esc(x.names.join(', '))}" aria-label="${x.e} ${esc(x.names.join(', '))}" ${can ? '' : 'disabled'}>${x.e} ${x.names.length}</button>`).join('');
-    const picker = can && S.react === e.id ? `<div class="rx-pick">${Game.REACTIONS.map((x) => `<button data-e="${x}" aria-label="Reaccionar ${x}">${x}</button>`).join('')}</div>` : '';
+    const picker = can && S.react === e.id ? `<div class="rx-pick">${Game.REACTIONS.map((x) => `<button data-e="${x}" aria-label="${tx('Reaccionar')} ${x}">${x}</button>`).join('')}</div>` : '';
     return `<li data-id="${e.id}" class="${e.who ? 'msg' : 'ev'}${e.mine ? ' mine' : ''}${e.big ? ' big' : ''}">
       <div class="ctext">${e.who ? `<b>${esc(e.who)}</b> ` : ''}${esc(e.text)}${e.quip ? `<span class="quip">${esc(e.quip)}</span>` : ''}${chips ? `<div class="rxs">${chips}</div>` : ''}</div>
-      ${can ? `<button class="rx-add" aria-label="Reaccionar" title="Reaccionar" aria-expanded="${S.react === e.id}">🙂<sup>+</sup></button>` : ''}${picker}</li>`;
+      ${can ? `<button class="rx-add" aria-label="${tx('Reaccionar')}" title="${tx('Reaccionar')}" aria-expanded="${S.react === e.id}">🙂<sup>+</sup></button>` : ''}${picker}</li>`;
   }).join('');
   const el = $('#chatLog');
   if (el._html === html) return;
@@ -741,7 +789,7 @@ $('#chatLog').addEventListener('click', (e) => {
 // On desktop the chat has two fixed sizes; the choice is remembered.
 function sizeChat(big) {
   document.documentElement.classList.toggle('chat-big', big);
-  $('#chatSize').textContent = big ? 'Achicar' : 'Agrandar';
+  $('#chatSize').textContent = tx(big ? 'Achicar' : 'Agrandar');
   $('#chatSize').setAttribute('aria-pressed', String(big));
 }
 sizeChat(localStorage.getItem('palabrazo.chatBig') === '1');
@@ -774,7 +822,7 @@ function tickClock() {
 setInterval(tickClock, 250);
 
 // ---------------------------------------------------------------- board
-const LABELS = { TP: 'P×3', DP: 'P×2', TL: 'L×3', DL: 'L×2', PW: '⚡' };
+const LABELS = { es: { TP: 'P×3', DP: 'P×2', TL: 'L×3', DL: 'L×2', PW: '⚡' }, en: { TP: 'W×3', DP: 'W×2', TL: 'L×3', DL: 'L×2', PW: '⚡' } };
 // The board has no edges: we draw the area with tiles plus a margin of 7 squares on each
 // side, and never less than 15×15.
 const MARGIN = 7;
@@ -826,7 +874,7 @@ function setWindow(nw) {
 }
 function tileHTML(l, blank, cls = '', attrs = '') {
   const letter = l === '?' ? '' : l;
-  const v = blank || l === '?' ? '' : `<span class="v">${Game.VALUES[l] ?? ''}</span>`;
+  const v = blank || l === '?' ? '' : `<span class="v">${Game.valuesFor(roomLang())[l] ?? ''}</span>`;
   return `<div class="tile ${blank ? 'blank ' : ''}${cls}" ${attrs}><span class="l">${esc(letter)}</span>${v}</div>`;
 }
 const pendingAt = (r, c) => S.pending.find((p) => p.r === r && p.c === c);
@@ -837,23 +885,24 @@ const myTurn = () => S.g && S.g.status === 'playing' && S.g.turn === S.g.you && 
 
 // Dictionary: asks the server about the words in the move and remembers the answers.
 const dictMode = () => (S.g && S.g.config && S.g.config.dict) || 'off';
-const known = new Map(); // word -> true | false | null (asking)
+const known = new Map(); // 'lang:word' -> true | false | null (asking)
 let askTimer;
 function checkWords(words) {
   clearTimeout(askTimer);
   if (dictMode() === 'off') return;
-  const ask = [...new Set(words)].filter((w) => !known.has(w));
+  const lang = roomLang(), k = (w) => lang + ':' + w;
+  const ask = [...new Set(words)].filter((w) => !known.has(k(w)));
   if (!ask.length) return;
   // waits for a pause, so the halves of a word that is being built are not asked about
   askTimer = setTimeout(() => {
-    ask.forEach((w) => known.set(w, null));
-    api('/words?w=' + encodeURIComponent(ask.join(','))).then((r) => {
-      ask.forEach((w) => (w in r.words ? known.set(w, r.words[w]) : known.delete(w)));
+    ask.forEach((w) => known.set(k(w), null));
+    api('/words?w=' + encodeURIComponent(ask.join(',')) + '&lang=' + lang).then((r) => {
+      ask.forEach((w) => (w in r.words ? known.set(k(w), r.words[w]) : known.delete(k(w))));
       if (S.g) render();
-    }).catch(() => ask.forEach((w) => known.delete(w)));
+    }).catch(() => ask.forEach((w) => known.delete(k(w))));
   }, 400);
 }
-const isBad = (w) => dictMode() !== 'off' && known.get(w) === false;
+const isBad = (w) => dictMode() !== 'off' && known.get(roomLang() + ':' + w) === false;
 const badWords = (ev) => (ev.ok ? [...new Set(ev.words.map((w) => w.word).filter(isBad))] : []);
 
 function renderBoard() {
@@ -883,10 +932,10 @@ function renderBoard() {
     let html;
     if (t) html = tileHTML(t.l, t.b, last.has(k) ? 'last' : '');
     else if (p) html = tileHTML(p.l, p.b, 'pending', `data-tid="${p.tid}"`);
-    else if (down.has(k)) html = '<div class="tile down" title="Ficha que está poniendo"></div>';
-    else if (rockAt(r, c)) { const n = Math.ceil(rockAt(r, c)[2] / g.players.length); html = `<div class="rock" title="Piedra: nadie juega acá por ${n} ronda${n === 1 ? '' : 's'} más">🪨</div>`; }
+    else if (down.has(k)) html = `<div class="tile down" title="${tx('Ficha que está poniendo')}"></div>`;
+    else if (rockAt(r, c)) { const n = Math.ceil(rockAt(r, c)[2] / g.players.length); html = `<div class="rock" title="${tx(n === 1 ? 'Piedra: nadie juega acá por {n} ronda más' : 'Piedra: nadie juega acá por {n} rondas más', { n })}">🪨</div>`; }
     else if (r === Game.CENTER && c === Game.CENTER) html = '★';
-    else html = LABELS[Game.premium(r, c, powersOn())] || '';
+    else html = LABELS[LANG][Game.premium(r, c, powersOn())] || '';
     if (el._html !== html) { el.innerHTML = html; el._html = html; }
     el.classList.toggle('mw', mw.has(k));
     el.classList.toggle('xw', xw.has(k));
@@ -911,30 +960,30 @@ function renderRack() {
         const cls = S.exch ? (S.exch.has(t.id) ? 'exch' : '') : S.sel === t.id ? 'sel' : '';
         return tileHTML(t.l, false, cls, `data-tid="${t.id}"`);
       }).join('')
-    : `<span class="empty">${S.pending.length ? 'Todas tus fichas están en el tablero' : 'Sin fichas'}</span>`;
+    : `<span class="empty">${tx(S.pending.length ? 'Todas tus fichas están en el tablero' : 'Sin fichas')}</span>`;
   if (rack._html !== html) { rack.innerHTML = html; rack._html = html; }
 }
 
-const badText = (bad) => `${bad.map((w) => `<b class="w-bad">${esc(w)}</b>`).join(', ')} no está${bad.length > 1 ? 'n' : ''} en el diccionario`;
+const badText = (bad) => tx(bad.length > 1 ? '{words} no están en el diccionario' : '{words} no está en el diccionario', { words: bad.map((w) => `<b class="w-bad">${esc(w)}</b>`).join(', ') });
 
 function renderPreview() {
   const el = $('#preview');
   const g = S.g;
-  if (g.you < 0) { el.innerHTML = g.status === 'playing' ? '<span class="muted">Estás mirando esta partida.</span>' : ''; return; }
-  if (S.exch) { el.innerHTML = 'Tocá las fichas que querés cambiar.'; return; }
-  if (S.aim) { el.innerHTML = '🪨 Tocá una casilla vacía del tablero para poner la piedra.'; return; }
+  if (g.you < 0) { el.innerHTML = g.status === 'playing' ? `<span class="muted">${tx('Estás mirando esta partida.')}</span>` : ''; return; }
+  if (S.exch) { el.innerHTML = tx('Tocá las fichas que querés cambiar.'); return; }
+  if (S.aim) { el.innerHTML = tx('🪨 Tocá una casilla vacía del tablero para poner la piedra.'); return; }
   if (!S.pending.length) {
-    el.innerHTML = canEdit() && myTurn() ? 'Arrastrá fichas al tablero, o tocá una ficha y después una casilla.' : '';
+    el.innerHTML = canEdit() && myTurn() ? tx('Arrastrá fichas al tablero, o tocá una ficha y después una casilla.') : '';
     return;
   }
   const ev = Game.evaluateMove(g.board, S.pending, moveOpts());
-  if (!ev.ok) { el.innerHTML = `<span class="err">${esc(ev.error)}</span>`; return; }
+  if (!ev.ok) { el.innerHTML = `<span class="err">${esc(tx(ev.error))}</span>`; return; }
   const bad = badWords(ev);
   const fmt = (w) => `<b class="${isBad(w.word) ? 'w-bad' : w.main ? 'w-main' : 'w-cross'}">${esc(w.word)}</b> ${w.score}`;
   const main = ev.words.filter((w) => w.main), cross = ev.words.filter((w) => !w.main);
   el.innerHTML = (main.length ? main.map(fmt).join(', ') : '') +
-    (cross.length ? `${main.length ? ' · ' : ''}<span class="w-cross">cruzada${cross.length > 1 ? 's' : ''}:</span> ${cross.map(fmt).join(', ')}` : '') +
-    ` · <b>${myPts(ev.score)} pts</b>${ptsNote()}${ev.bingo ? ` (¡+${ev.bingoPts} por usar las ${g.config.rack}!)` : ''}` +
+    (cross.length ? `${main.length ? ' · ' : ''}<span class="w-cross">${tx(cross.length > 1 ? 'cruzadas:' : 'cruzada:')}</span> ${cross.map(fmt).join(', ')}` : '') +
+    ` · <b>${myPts(ev.score)} pts</b>${ptsNote()}${ev.bingo ? tx(' (¡+{pts} por usar las {n}!)', { pts: ev.bingoPts, n: g.config.rack }) : ''}` +
     (bad.length ? `<div class="err">${badText(bad)}</div>` : '');
 }
 
@@ -945,22 +994,22 @@ function renderControls() {
   const btn = (id, label, cls = '', dis = false) => `<button class="btn ${cls}" data-act="${id}" ${dis ? 'disabled' : ''}>${label}</button>`;
   let html = '';
   if (S.aim) {
-    html = btn('aimCancel', 'Cancelar la piedra');
+    html = btn('aimCancel', tx('Cancelar la piedra'));
   } else if (S.exch) {
-    html = btn('exchCancel', 'Cancelar') + btn('exchOk', `Cambiar ${S.exch.size} ficha${S.exch.size === 1 ? '' : 's'}`, 'primary', !S.exch.size);
+    html = btn('exchCancel', tx('Cancelar')) + btn('exchOk', tx(S.exch.size === 1 ? 'Cambiar {n} ficha' : 'Cambiar {n} fichas', { n: S.exch.size }), 'primary', !S.exch.size);
   } else if (g.status === 'playing') {
     const ev = S.pending.length ? Game.evaluateMove(g.board, S.pending, moveOpts()) : { ok: false };
     const blocked = dictMode() === 'strict' && badWords(ev).length > 0;
     html =
-      btn('play', myTurn() && ev.ok ? `Jugar · ${myPts(ev.score)} pts` : 'Jugar', 'primary', !myTurn() || !ev.ok || blocked || S.busy) +
-      btn('recall', 'Recoger', '', !S.pending.length) +
-      btn('shuffle', 'Mezclar') +
-      btn('exchange', 'Cambiar', '', !myTurn() || g.bag < g.config.rack) +
-      btn('pass', 'Pasar', '', !myTurn());
-    if (powersOn() && g.powers && g.powers.offer && myTurn()) html += btn('offer', '🎴 Elegir ficha', 'primary');
-    else if (powersOn()) html += btn('powers', `⚡ Poderes · ${g.players[g.you].mana || 0} ✨${g.powers && g.powers.held.length ? ` · ${g.powers.held.length} gratis` : ''}`, 'pw-btn');
+      btn('play', myTurn() && ev.ok ? `${tx('Jugar')} · ${myPts(ev.score)} pts` : tx('Jugar'), 'primary', !myTurn() || !ev.ok || blocked || S.busy) +
+      btn('recall', tx('Recoger'), '', !S.pending.length) +
+      btn('shuffle', tx('Mezclar')) +
+      btn('exchange', tx('Cambiar'), '', !myTurn() || g.bag < g.config.rack) +
+      btn('pass', tx('Pasar'), '', !myTurn());
+    if (powersOn() && g.powers && g.powers.offer && myTurn()) html += btn('offer', tx('🎴 Elegir ficha'), 'primary');
+    else if (powersOn()) html += btn('powers', `⚡ ${tx('Poderes')} · ${g.players[g.you].mana || 0} ✨${g.powers && g.powers.held.length ? ` · ${tx('{n} gratis', { n: g.powers.held.length })}` : ''}`, 'pw-btn');
   }
-  if (g.canChallenge && !S.exch) html += btn('challenge', g.players.length > 2 ? 'Pedir rechazo' : 'Rechazar jugada', 'danger');
+  if (g.canChallenge && !S.exch) html += btn('challenge', tx(g.players.length > 2 ? 'Pedir rechazo' : 'Rechazar jugada'), 'danger');
   el.innerHTML = html;
 }
 
@@ -974,11 +1023,11 @@ function voteHTML(g, clock) {
   const list = g.players.map((p, i) => (i === lm.player ? '' :
     `<span class="vt ${v.votes[i] === true ? 'no' : v.votes[i] === false ? 'ok' : ''}">${v.votes[i] === true ? '✕' : v.votes[i] === false ? '✓' : '…'} ${esc(p.name)}</span>`)).join('');
   const btns = canVote
-    ? `<span class="vbtns"><button class="btn danger${mine === true ? ' on' : ''}" data-act="voteNo" ${mine === true ? 'disabled' : ''}>${mine === true ? '✕ Votaste rechazar' : 'Rechazar'}</button><button class="btn${mine === false ? ' on' : ''}" data-act="voteOk" ${mine === false ? 'disabled' : ''}>${mine === false ? '✓ Votaste que vale' : 'Vale'}</button></span>`
-    : `<span class="hint">${g.you === lm.player ? 'Es tu jugada: deciden los demás.' : 'Estás mirando la votación.'}</span>`;
-  return `<span class="vhead"><span class="big">¿Se rechaza ${g.you === lm.player ? 'tu jugada' : 'la jugada de ' + who}?</span>${clock}</span>
+    ? `<span class="vbtns"><button class="btn danger${mine === true ? ' on' : ''}" data-act="voteNo" ${mine === true ? 'disabled' : ''}>${tx(mine === true ? '✕ Votaste rechazar' : 'Rechazar')}</button><button class="btn${mine === false ? ' on' : ''}" data-act="voteOk" ${mine === false ? 'disabled' : ''}>${tx(mine === false ? '✓ Votaste que vale' : 'Vale')}</button></span>`
+    : `<span class="hint">${tx(g.you === lm.player ? 'Es tu jugada: deciden los demás.' : 'Estás mirando la votación.')}</span>`;
+  return `<span class="vhead"><span class="big">${g.you === lm.player ? tx('¿Se rechaza tu jugada?') : tx('¿Se rechaza la jugada de {name}?', { name: who })}</span>${clock}</span>
     ${wordLinks(lm.words)}
-    <span class="hint"><b>${yes} de ${v.needed}</b> votos para rechazar · quien no vota no suma</span><span class="vlist">${list}</span>${btns}`;
+    <span class="hint">${tx('<b>{yes} de {need}</b> votos para rechazar · quien no vota no suma', { yes, need: v.needed })}</span><span class="vlist">${list}</span>${btns}`;
 }
 
 function renderTurn() {
@@ -987,10 +1036,10 @@ function renderTurn() {
     const active = g.status === 'playing' && g.turn === i;
     const me = i === g.you;
     const top = g.status === 'finished' && (g.winners || []).includes(i);
-    const name = `<div class="name"${g.online[i] ? '' : ' title="Desconectado"'}>${g.online[i] ? '' : '💤 '}${top ? '🏆 ' : ''}${active ? '<span class="arrow">▶</span>' : ''}${esc(p.name)}${me ? ' <small>(vos)</small>' : ''}</div>`;
+    const name = `<div class="name"${g.online[i] ? '' : ` title="${tx('Desconectado')}"`}>${g.online[i] ? '' : '💤 '}${top ? '🏆 ' : ''}${active ? '<span class="arrow">▶</span>' : ''}${esc(p.name)}${me ? ` <small>${tx('(vos)')}</small>` : ''}</div>`;
     return `<div class="player${active ? ' active' : ''}${me ? ' me' : ''}${top ? ' top' : ''}${g.online[i] ? '' : ' off'}">${p.lv ? `<div class="pinfo">${name}${powerStat(p)}</div>` : name}<div class="score">${p.score}</div></div>`;
   });
-  if (ps.length < 2) ps.push('<div class="player"><div class="name muted">Esperando rival…</div><div class="score">–</div></div>');
+  if (ps.length < 2) ps.push(`<div class="player"><div class="name muted">${tx('Esperando rival…')}</div><div class="score">–</div></div>`);
   const clock = (g.status === 'playing' || g.vote) && g.deadlineIn != null ? '<span id="clock" class="clock"></span>' : '';
   const pl = $('#players');
   const list = ps.join('');
@@ -1017,34 +1066,34 @@ function renderTurn() {
   } else if (g.status === 'waiting') {
     cls = 'wait';
     html = g.you >= 0
-      ? '<span class="big">Esperando que se sume alguien<span class="dots"></span></span><button class="btn" data-act="copyInvite">Copiar link de invitación</button>'
-      : `<span class="big">${esc(g.players[0].name)} te invitó a jugar</span>`;
+      ? `<span class="big">${tx('Esperando que se sume alguien')}<span class="dots"></span></span><button class="btn" data-act="copyInvite">${tx('Copiar link de invitación')}</button>`
+      : `<span class="big">${tx('{name} te invitó a jugar', { name: esc(g.players[0].name) })}</span>`;
   } else if (g.status === 'finished') {
     const ws = g.winners && g.winners.length ? g.winners : g.winner >= 0 ? [g.winner] : [];
     cls = 'done' + (ws.includes(g.you) ? ' win' : '');
-    const txt = ws.length > 1 ? (ws.includes(g.you) ? '¡Empataste arriba! 🤝' : `Empate entre ${ws.map((i) => esc(g.players[i].name)).join(' y ')}`)
-      : g.winner === g.you ? '¡Ganaste! 🎉' : g.winner >= 0 ? `Ganó ${esc(g.players[g.winner].name)}` : '¡Empate!';
+    const txt = ws.length > 1 ? (ws.includes(g.you) ? tx('¡Empataste arriba! 🤝') : tx('Empate entre {names}', { names: I18n.list(LANG, ws.map((i) => esc(g.players[i].name))) }))
+      : g.winner === g.you ? tx('¡Ganaste! 🎉') : g.winner >= 0 ? tx('Ganó {name}', { name: esc(g.players[g.winner].name) }) : tx('¡Empate!');
     let action = '';
-    if (g.you >= 0) action = g.next ? '<button class="btn" data-act="goNext">Ir a la sala de la revancha</button>' : '<button class="btn" data-act="lobby">Volver a la sala</button>';
+    if (g.you >= 0) action = g.next ? `<button class="btn" data-act="goNext">${tx('Ir a la sala de la revancha')}</button>` : `<button class="btn" data-act="lobby">${tx('Volver a la sala')}</button>`;
     const ranking = [...g.players].sort((a, b) => b.score - a.score).map((p) => esc(p.name) + ' ' + p.score).join(' · ');
     html = `<span><span class="big">${txt}</span> <span class="hint">${ranking}</span></span>${action}`;
   } else if (g.turn === g.you) {
     cls = 'mine';
     const lm = g.lastMove;
-    const hint = g.canChallenge && lm ? `Revisá lo que jugó ${esc(g.players[lm.player].name)} o armá tu palabra`
-      : g.bag === 0 ? 'Bolsa vacía: si usás todas tus fichas, termina la partida' : 'Armá tu palabra';
-    html = `<span class="big">¡Te toca a vos!</span><span class="hint">${hint}</span>${clock}`;
+    const hint = g.canChallenge && lm ? tx('Revisá lo que jugó {name} o armá tu palabra', { name: esc(g.players[lm.player].name) })
+      : tx(g.bag === 0 ? 'Bolsa vacía: si usás todas tus fichas, termina la partida' : 'Armá tu palabra');
+    html = `<span class="big">${tx('¡Te toca a vos!')}</span><span class="hint">${hint}</span>${clock}`;
   } else if (!g.online[g.turn]) {
     cls = 'theirs';
-    html = `<span class="big">Turno de ${esc(g.players[g.turn].name)} 💤</span><span class="hint">Parece que se desconectó</span>${g.you >= 0 ? '<button class="btn" data-act="skip">Saltear turno</button>' : ''}${clock}`;
+    html = `<span class="big">${tx('Turno de {name}', { name: esc(g.players[g.turn].name) })} 💤</span><span class="hint">${tx('Parece que se desconectó')}</span>${g.you >= 0 ? `<button class="btn" data-act="skip">${tx('Saltear turno')}</button>` : ''}${clock}`;
   } else {
     cls = 'theirs';
     const nextMe = g.you >= 0 && (g.turn + 1) % g.players.length === g.you && g.players.length > 2;
     const now = others().find((x) => x.p === g.turn), n = now ? now.cells.length : 0;
-    const hint = n ? `Está armando su jugada: ${n} ficha${n === 1 ? '' : 's'} en el tablero`
-      : now && now.swap ? 'Está eligiendo fichas para cambiar'
-      : g.you < 0 ? 'Estás mirando la partida' : nextMe ? 'Después te toca a vos: andá armando tu jugada' : 'Mientras, podés ir armando tu jugada';
-    html = `<span class="big">Turno de ${esc(g.players[g.turn].name)}<span class="dots"></span></span><span class="hint">${hint}</span>${clock}`;
+    const hint = n ? tx(n === 1 ? 'Está armando su jugada: {n} ficha en el tablero' : 'Está armando su jugada: {n} fichas en el tablero', { n })
+      : tx(now && now.swap ? 'Está eligiendo fichas para cambiar'
+      : g.you < 0 ? 'Estás mirando la partida' : nextMe ? 'Después te toca a vos: andá armando tu jugada' : 'Mientras, podés ir armando tu jugada');
+    html = `<span class="big">${tx('Turno de {name}', { name: esc(g.players[g.turn].name) })}<span class="dots"></span></span><span class="hint">${hint}</span>${clock}`;
   }
   const tb = $('#turnbar');
   tb.className = 'turnbar ' + cls + (S.arrive ? ' arrive' : '');
@@ -1059,9 +1108,9 @@ function renderSide() {
   $('#joinCard').hidden = !out;
   if (out) {
     const shut = g.locked && !waiting;
-    $('#joinTitle').textContent = waiting ? `${g.players[0].name} te invitó a jugar` : shut ? 'La sala está cerrada' : g.status === 'playing' ? 'Sumate a la partida' : 'Sumate a la sala';
-    $('#joinSub').textContent = waiting ? '' : shut ? 'No entra nadie más, pero podés mirar.'
-      : g.status === 'playing' ? 'Ya arrancó, pero entrás igual: jugás en el próximo turno, desde 0 puntos. Se puede remontar.' : 'Esta partida ya terminó: entrás para la próxima.';
+    $('#joinTitle').textContent = waiting ? tx('{name} te invitó a jugar', { name: g.players[0].name }) : tx(shut ? 'La sala está cerrada' : g.status === 'playing' ? 'Sumate a la partida' : 'Sumate a la sala');
+    $('#joinSub').textContent = waiting ? '' : tx(shut ? 'No entra nadie más, pero podés mirar.'
+      : g.status === 'playing' ? 'Ya arrancó, pero entrás igual: jugás en el próximo turno, desde 0 puntos. Se puede remontar.' : 'Esta partida ya terminó: entrás para la próxima.');
     $('#joinForm').hidden = shut;
     if (!$('#joinName').value) $('#joinName').value = myName();
   }
@@ -1074,16 +1123,18 @@ function renderSide() {
   if (lm) {
     const cross = [...(lm.cross || [])];
     const main = lm.words.filter((w) => { const i = cross.indexOf(w); if (i < 0) return true; cross.splice(i, 1); return false; });
-    $('#lastMove').innerHTML = `<div class="muted">${esc(g.players[lm.player].name)} · ${lm.score} puntos</div>` +
-      wordLinks(main) + ((lm.cross || []).length ? `<div class="xlabel">Palabras cruzadas que también formó</div>${wordLinks(lm.cross, 'cross')}` : '') +
+    $('#lastMove').innerHTML = `<div class="muted">${esc(g.players[lm.player].name)} · ${tx('{n} puntos', { n: lm.score })}</div>` +
+      wordLinks(main) + ((lm.cross || []).length ? `<div class="xlabel">${tx('Palabras cruzadas que también formó')}</div>${wordLinks(lm.cross, 'cross')}` : '') +
       (lm.unknown && lm.unknown.length ? `<div class="err">${badText(lm.unknown)}</div>` : '') +
-      (lm.upheld ? '<div class="muted">Se votó y la jugada quedó.</div>' : g.canChallenge ? `<div class="muted">${g.players.length > 2 ? `Si no te cierra, pedí rechazarla: se vota y hacen falta ${Game.rejectNeeded(g.players.length)} de ${g.players.length - 1}.` : 'Si no te cierra, podés rechazar la jugada.'}</div>` : '');
+      (lm.upheld ? `<div class="muted">${tx('Se votó y la jugada quedó.')}</div>` : g.canChallenge ? `<div class="muted">${g.players.length > 2 ? tx('Si no te cierra, pedí rechazarla: se vota y hacen falta {need} de {n}.', { need: Game.rejectNeeded(g.players.length), n: g.players.length - 1 }) : tx('Si no te cierra, podés rechazar la jugada.')}</div>` : '');
   }
   renderGoal();
 }
 
+// Each word links to a dictionary of the room's language.
+const lookUp = (w) => (roomLang() === 'en' ? 'https://en.wiktionary.org/wiki/' : 'https://dle.rae.es/') + encodeURIComponent(w.toLowerCase());
 const wordLinks = (words, cls = '') => `<div class="words">${words
-  .map((w) => `<a class="${cls}" href="https://dle.rae.es/${encodeURIComponent(w.toLowerCase())}" target="_blank" rel="noopener" title="Buscar en el diccionario de la RAE">${esc(w)} ↗</a>`)
+  .map((w) => `<a class="${cls}" href="${lookUp(w)}" target="_blank" rel="noopener" title="${tx(roomLang() === 'en' ? 'Buscarla en Wiktionary' : 'Buscar en el diccionario de la RAE')}">${esc(w)} ↗</a>`)
   .join('')}</div>`;
 
 // How the game is won and how much is left
@@ -1098,30 +1149,31 @@ function renderGoal() {
   el.hidden = !hasGoal();
   if (el.hidden) return;
   const sorted = [...g.players].sort((a, b) => b.score - a.score);
-  const lead = sorted.length < 2 ? '' : sorted[0].score === sorted[1].score ? 'Van empatados arriba.' : `${esc(sorted[0].name)} va primero por ${sorted[0].score - sorted[1].score}.`;
+  const lead = sorted.length < 2 ? '' : sorted[0].score === sorted[1].score ? tx('Van empatados arriba.') : tx('{name} va primero por {n}.', { name: esc(sorted[0].name), n: sorted[0].score - sorted[1].score });
   let parts = [], hot = false, pct;
   if (g.status === 'finished') {
-    const why = g.endReason === 'target' ? `alguien llegó a ${c.target} puntos` : END_TXT[g.endReason] || 'terminó la partida';
-    parts.push(`Terminó: ${why}`);
+    const why = g.endReason === 'target' ? tx('alguien llegó a {n} puntos', { n: c.target }) : tx(END_TXT[g.endReason] || 'terminó la partida');
+    parts.push(tx('Terminó: {why}', { why }));
   } else {
     // just the score of the race, in one line: how it works is in the rules
-    if (c.win === 'rounds') { parts.push(`Ronda <b>${g.round}</b> de ${c.rounds}`); hot = g.round >= c.rounds; pct = ((g.round - 1) / c.rounds) * 100; }
-    if (Game.winMode(c) === 'target') { parts.push(`${sorted[1] && sorted[1].score === sorted[0].score ? 'Empate' : esc(sorted[0].name)} <b>${sorted[0].score}</b> de ${c.target}`); hot = sorted[0].score >= c.target * 0.8; pct = (sorted[0].score / c.target) * 100; }
-    if (g.bag > 0) parts.push(`<b>${g.bag}</b> en la bolsa`);
-    else { hot = true; parts.push('<b>bolsa vacía</b>'); }
-    if (g.scoreless * 2 >= g.scorelessLimit) { hot = true; parts.push(`<b>${g.scoreless}/${g.scorelessLimit}</b> sin puntos`); }
+    if (c.win === 'rounds') { parts.push(tx('Ronda <b>{n}</b> de {all}', { n: g.round, all: c.rounds })); hot = g.round >= c.rounds; pct = ((g.round - 1) / c.rounds) * 100; }
+    if (Game.winMode(c) === 'target') { parts.push(tx('{who} <b>{n}</b> de {all}', { who: sorted[1] && sorted[1].score === sorted[0].score ? tx('Empate') : esc(sorted[0].name), n: sorted[0].score, all: c.target })); hot = sorted[0].score >= c.target * 0.8; pct = (sorted[0].score / c.target) * 100; }
+    if (g.bag > 0) parts.push(tx('<b>{n}</b> en la bolsa', { n: g.bag }));
+    else { hot = true; parts.push(tx('<b>bolsa vacía</b>')); }
+    if (g.scoreless * 2 >= g.scorelessLimit) { hot = true; parts.push(tx('<b>{n}/{all}</b> sin puntos', { n: g.scoreless, all: g.scorelessLimit })); }
     if (pct === undefined) pct = (1 - g.bag / (g.bagTotal || 100)) * 100;
   }
   el.classList.toggle('hot', hot);
   pct = Math.max(0, Math.min(100, Math.round(pct || 0)));
   const html = `<span class="goal-ico">🏁</span><span class="sum-txt">${parts.join(' · ')}</span>` + (g.status === 'playing' ? `<span class="meter" title="${pct}%"><i style="width:${pct}%"></i></span>` : '');
   if (el._html !== html) { el.innerHTML = html; el._html = html; }
-  const noPen = Game.winMode(c) !== 'classic' ? ` (si termina por ${c.win === 'rounds' ? 'rondas' : 'puntaje'}, no se resta nada)` : '';
+  const noPen = Game.winMode(c) !== 'classic' ? tx(c.win === 'rounds' ? ' (si termina por rondas, no se resta nada)' : ' (si termina por puntaje, no se resta nada)') : '';
+  const time = c.turnTime >= 60 ? c.turnTime / 60 + ' min' : c.turnTime + ' s';
   $('#goalBody').innerHTML = `<ul>
     <li><b>${winText(c)}.</b> ${g.status === 'playing' ? lead : ''}</li>
-    <li>Siempre termina cuando <b>la bolsa está vacía y alguien usa todas sus fichas</b>: suma lo que les quedó a los demás, y cada uno lo resta.${g.bag > 0 ? ` Ahora quedan ${g.bag} en la bolsa.` : ` En el atril: ${g.players.map((p) => `${esc(p.name)} ${p.tiles}`).join(' · ')}.`}</li>
-    <li>También termina con <b>${g.scorelessLimit} turnos seguidos sin puntos</b> (pasar, cambiar, jugadas rechazadas${c.turnTime ? ' o tiempo agotado' : ''}): cada uno resta lo que tiene en el atril.${g.scoreless ? ` Van ${g.scoreless}.` : ''}${noPen}</li>
-    <li class="muted">${g.players.length} jugadores · atril de ${c.rack} · ${c.turnTime ? `${c.turnTime >= 60 ? c.turnTime / 60 + ' min' : c.turnTime + ' s'} por turno` : 'sin límite de tiempo'}${{ strict: ' · diccionario estricto', warn: ' · el diccionario solo avisa' }[c.dict] || ' · sin diccionario'}${c.powers ? ' · con poderes' : ''}${Game.canReject(c) ? (g.players.length > 2 ? ' · rechazos por votación (2/3)' : ' · se pueden rechazar jugadas') : ''}</li>
+    <li>${tx('Siempre termina cuando <b>la bolsa está vacía y alguien usa todas sus fichas</b>: suma lo que les quedó a los demás, y cada uno lo resta.')}${g.bag > 0 ? tx(' Ahora quedan {n} en la bolsa.', { n: g.bag }) : tx(' En el atril: {list}.', { list: g.players.map((p) => `${esc(p.name)} ${p.tiles}`).join(' · ') })}</li>
+    <li>${tx(c.turnTime ? 'También termina con <b>{n} turnos seguidos sin puntos</b> (pasar, cambiar, jugadas rechazadas o tiempo agotado): cada uno resta lo que tiene en el atril.' : 'También termina con <b>{n} turnos seguidos sin puntos</b> (pasar, cambiar, jugadas rechazadas): cada uno resta lo que tiene en el atril.', { n: g.scorelessLimit })}${g.scoreless ? tx(' Van {n}.', { n: g.scoreless }) : ''}${noPen}</li>
+    <li class="muted">${tx('{n} jugadores · atril de {rack}', { n: g.players.length, rack: c.rack })} · ${c.turnTime ? tx('{time} por turno', { time }) : tx('sin límite de tiempo')}${tx({ strict: ' · diccionario estricto', warn: ' · el diccionario solo avisa' }[c.dict] || ' · sin diccionario')}${c.powers ? tx(' · con poderes') : ''}${Game.canReject(c) ? tx(g.players.length > 2 ? ' · rechazos por votación (2/3)' : ' · se pueden rechazar jugadas') : ''}</li>
   </ul>`;
 }
 
@@ -1467,13 +1519,13 @@ $('#board').addEventListener('click', async (e) => {
   const r = +cell.dataset.r, c = +cell.dataset.c;
   const p = pendingAt(r, c);
   if (S.aim) {
-    if (at(r, c) || p || rockAt(r, c)) return toast('Elegí una casilla vacía.');
+    if (at(r, c) || p || rockAt(r, c)) return toast(tx('Elegí una casilla vacía.'));
     const body = { ...S.aim, cell: [r, c] };
     S.aim = null;
     usePowerNow(body);
     return;
   }
-  if (rockAt(r, c)) return toast('Ahí hay una piedra: no se puede jugar hasta que se vaya.');
+  if (rockAt(r, c)) return toast(tx('Ahí hay una piedra: no se puede jugar hasta que se vaya.'));
   if (p) {
     S.pending = S.pending.filter((x) => x !== p);
     S.cursor = { r, c, dir: S.cursor ? S.cursor.dir : 'h' };
@@ -1559,7 +1611,7 @@ document.addEventListener('keydown', (e) => {
   if (k === ' ') { e.preventDefault(); S.cursor.dir = S.cursor.dir === 'h' ? 'v' : 'h'; render(); return; }
   if (k.length !== 1) return;
   const L = k.toUpperCase();
-  if (!Game.LETTERS.includes(L)) return;
+  if (!Game.lettersFor(roomLang()).includes(L)) return;
   e.preventDefault();
   const [dr, dc] = S.cursor.dir === 'h' ? [0, 1] : [1, 0];
   let { r, c } = S.cursor;
@@ -1568,7 +1620,7 @@ document.addEventListener('keydown', (e) => {
   const used = new Set(S.pending.map((p) => p.tid));
   const free = S.rack.filter((t) => !used.has(t.id));
   const t = free.find((x) => x.l === L) || free.find((x) => x.l === '?');
-  if (!t) return toast(`No tenés la ${L}.`);
+  if (!t) return toast(tx('No tenés la {l}.', { l: L }));
   S.pending.push({ r, c, l: L, b: t.l === '?', tid: t.id });
   S.sel = null;
   r += dr; c += dc;
@@ -1589,18 +1641,18 @@ const rocks = () => (powersOn() && S.g.powers && S.g.powers.rocks) || [];
 const rockAt = (r, c) => rocks().find(([y, x]) => y === r && x === c);
 const moveOpts = () => ({ ...Game.moveOpts(S.g.config), rocks: rocks().map(([r, c]) => Game.key(r, c)) });
 const myFx = () => (S.g.you >= 0 && S.g.players[S.g.you].fx) || {};
-// What a move is worth for this player once ×2 and Impuesto count, as the server adds it up.
+// What a move is worth for this player once ×2 and Tax count, as the server adds it up.
 function myPts(score) {
   const fx = myFx();
   if (fx.double) score *= 2;
   if (fx.tax) score = Math.floor(score / 2);
   return score;
 }
-const ptsNote = () => { const fx = myFx(); return fx.double && fx.tax ? ' (💥 ×2 y 💸 impuesto)' : fx.double ? ' (💥 ×2)' : fx.tax ? ' (💸 impuesto)' : ''; };
+const ptsNote = () => { const fx = myFx(); return tx(fx.double && fx.tax ? ' (💥 ×2 y 💸 impuesto)' : fx.double ? ' (💥 ×2)' : fx.tax ? ' (💸 impuesto)' : ''); };
 const FX = { frozen: '❄️ Congelado: pierde su próximo turno', tax: '💸 Impuesto: su próxima palabra vale la mitad', double: '💥 ×2 en este turno', safe: '🌿 En respiro: no se lo puede atacar' };
 function powerStat(p) {
-  const fx = Object.keys(FX).filter((k) => p.fx && p.fx[k]).map((k) => `<span title="${FX[k].slice(3)}">${FX[k].slice(0, 2)}</span>`).join('');
-  return `<div class="pstat" title="Nivel ${p.lv} · ${p.mana} de maná${p.held ? ` · ${p.held} poder${p.held > 1 ? 'es' : ''} guardado${p.held > 1 ? 's' : ''}` : ''}">Nv ${p.lv} · ${p.mana}✨${p.held ? ` · ⚡${p.held}` : ''}${fx ? ' ' + fx : ''}</div>`;
+  const fx = Object.keys(FX).filter((k) => p.fx && p.fx[k]).map((k) => `<span title="${tx(FX[k]).slice(3)}">${FX[k].slice(0, 2)}</span>`).join('');
+  return `<div class="pstat" title="${tx('Nivel {lv} · {mana} de maná', { lv: p.lv, mana: p.mana })}${p.held ? ' · ' + tx(p.held > 1 ? '{n} poderes guardados' : '{n} poder guardado', { n: p.held }) : ''}">${tx('Nv')} ${p.lv} · ${p.mana}✨${p.held ? ` · ⚡${p.held}` : ''}${fx ? ' ' + fx : ''}</div>`;
 }
 function powersBody() {
   const g = S.g, me = g.players[g.you], pw = g.powers;
@@ -1608,17 +1660,17 @@ function powersBody() {
   const can = myTurn() && !pw.used && !pw.offer;
   const item = (id, held) => {
     const x = Game.POWERS[id], locked = !held && me.lv < x.level, poor = !held && me.mana < x.cost;
-    const tag = held ? 'Gratis' : locked ? `🔒 Nivel ${x.level}` : `${x.cost} ✨`;
+    const tag = held ? tx('Gratis') : locked ? `🔒 ${tx('Nivel')} ${x.level}` : `${x.cost} ✨`;
     return `<button class="pw${locked ? ' locked' : ''}" data-id="${id}" data-held="${held ? 1 : ''}" ${!can || locked || poor ? 'disabled' : ''}>
-      <span class="pw-ico">${x.icon}</span><span class="pw-txt"><b>${x.name}</b><small>${x.text}</small></span><span class="pw-tag">${tag}</span></button>`;
+      <span class="pw-ico">${x.icon}</span><span class="pw-txt"><b>${tx(x.name)}</b><small>${tx(x.text)}</small></span><span class="pw-tag">${tag}</span></button>`;
   };
   const box = document.createElement('div');
   box.className = 'powers';
-  box.innerHTML = `<div class="pw-head"><span>Nivel <b>${me.lv}</b>${next ? ` · ${pw.xp}/${next} XP para el ${me.lv + 1}` : ' · el máximo'}</span><span class="pw-mana"><b>${me.mana}</b> ✨ maná</span></div>` +
+  box.innerHTML = `<div class="pw-head"><span>${tx('Nivel')} <b>${me.lv}</b>${next ? tx(' · {xp}/{next} XP para el {lv}', { xp: pw.xp, next, lv: me.lv + 1 }) : tx(' · el máximo')}</span><span class="pw-mana"><b>${me.mana}</b> ✨ ${tx('maná')}</span></div>` +
     (next ? `<span class="meter"><i style="width:${Math.min(100, ((pw.xp - steps[me.lv - 1]) / (next - steps[me.lv - 1])) * 100)}%"></i></span>` : '') +
-    `<p class="pw-note">${!myTurn() ? 'Los poderes se usan en tu turno, antes de jugar.' : pw.used ? 'Ya usaste un poder en este turno.' : 'Uno por turno, antes de jugar. No gasta el turno.'}</p>` +
-    (pw.held.length ? `<h3>Guardados (⚡)</h3>${pw.held.map((id) => item(id, true)).join('')}` : '') +
-    `<h3>Tienda</h3>${Object.keys(Game.POWERS).map((id) => item(id, false)).join('')}`;
+    `<p class="pw-note">${tx(!myTurn() ? 'Los poderes se usan en tu turno, antes de jugar.' : pw.used ? 'Ya usaste un poder en este turno.' : 'Uno por turno, antes de jugar. No gasta el turno.')}</p>` +
+    (pw.held.length ? `<h3>${tx('Guardados (⚡)')}</h3>${pw.held.map((id) => item(id, true)).join('')}` : '') +
+    `<h3>${tx('Tienda')}</h3>${Object.keys(Game.POWERS).map((id) => item(id, false)).join('')}`;
   box.onclick = (e) => {
     const b = e.target.closest('.pw');
     if (b && !b.disabled) box.dispatchEvent(new CustomEvent('pick', { detail: { id: b.dataset.id, held: !!b.dataset.held } }));
@@ -1631,7 +1683,7 @@ function tilesPick(letters, ok = () => true) {
   row.className = 'letters pick-tiles';
   letters.forEach((l, i) => {
     const b = document.createElement('button');
-    b.innerHTML = l === '?' ? '<small>comodín</small>' : esc(l);
+    b.innerHTML = l === '?' ? `<small>${tx('comodín')}</small>` : esc(l);
     b.disabled = !ok(l);
     b.onclick = () => row.dispatchEvent(new CustomEvent('pick', { detail: i }));
     row.append(b);
@@ -1640,7 +1692,7 @@ function tilesPick(letters, ok = () => true) {
 }
 async function pickMine(msg, ok) {
   const rack = S.rack.map((t) => t.l);
-  const i = await modal(msg, [{ label: 'Cancelar', value: null }], tilesPick(rack, ok));
+  const i = await modal(msg, [{ label: tx('Cancelar'), value: null }], tilesPick(rack, ok));
   return i == null ? null : rack[i];
 }
 function pickRival(msg) {
@@ -1652,30 +1704,30 @@ function pickRival(msg) {
     const b = document.createElement('button');
     b.className = 'btn';
     const safe = p.fx && p.fx.safe;
-    b.innerHTML = `${esc(p.name)} <small>${p.score} pts${safe ? ' · 🌿 en respiro' : ''}</small>`;
+    b.innerHTML = `${esc(p.name)} <small>${p.score} pts${safe ? tx(' · 🌿 en respiro') : ''}</small>`;
     b.disabled = !!safe;
     b.onclick = () => list.dispatchEvent(new CustomEvent('pick', { detail: i }));
     list.append(b);
   });
-  return modal(msg, [{ label: 'Cancelar', value: null }], list);
+  return modal(msg, [{ label: tx('Cancelar'), value: null }], list);
 }
 async function powerFlow() {
   const g = S.g;
   if (!powersOn() || g.you < 0 || !g.powers) return;
-  const pick = await modal('<b>⚡ Poderes</b>', [{ label: 'Cerrar', value: null }], powersBody());
+  const pick = await modal(`<b>⚡ ${tx('Poderes')}</b>`, [{ label: tx('Cerrar'), value: null }], powersBody());
   if (!pick || !myTurn()) return;
   const x = Game.POWERS[pick.id];
   const body = { id: pick.id, held: pick.held };
   if (x.target === 'player') {
-    const t = await pickRival(`${x.icon} <b>${x.name}</b>: ¿a quién?`);
+    const t = await pickRival(tx('{icon} <b>{name}</b>: ¿a quién?', { icon: x.icon, name: tx(x.name) }));
     if (t == null) return;
     body.target = t;
     if (pick.id === 'steal') {
-      body.give = await pickMine(`${x.icon} ¿Qué ficha tuya le dejás a ${esc(g.players[t].name)} a cambio?`);
+      body.give = await pickMine(tx('{icon} ¿Qué ficha tuya le dejás a {name} a cambio?', { icon: x.icon, name: esc(g.players[t].name) }));
       if (!body.give) return;
     }
   } else if (x.target === 'tile') {
-    body.tile = await pickMine(`${x.icon} ¿Qué ficha se vuelve comodín?`, (l) => l !== '?');
+    body.tile = await pickMine(tx('{icon} ¿Qué ficha se vuelve comodín?', { icon: x.icon }), (l) => l !== '?');
     if (!body.tile) return;
   } else if (x.target === 'cell') {
     S.aim = body; S.sel = null; S.cursor = null;
@@ -1692,11 +1744,11 @@ async function usePowerNow(body) {
 async function offerFlow() {
   const offer = S.g.powers && S.g.powers.offer;
   if (!offer) return;
-  const take = await modal('🎴 Sacaste estas fichas de la bolsa. ¿Con cuál te quedás?', [{ label: 'Ninguna', value: -1 }], tilesPick(offer));
+  const take = await modal(tx('🎴 Sacaste estas fichas de la bolsa. ¿Con cuál te quedás?'), [{ label: tx('Ninguna'), value: -1 }], tilesPick(offer));
   if (take == null) return; // closed: the button stays there to decide later
   if (take < 0) return act('pick', {});
-  const shown = offer[take] === '?' ? 'el comodín' : `la ${offer[take]}`;
-  const give = await pickMine(`🎴 ¿Qué ficha tuya cambiás por ${shown}?`);
+  const shown = offer[take] === '?' ? tx('el comodín') : tx('la {l}', { l: offer[take] });
+  const give = await pickMine(tx('🎴 ¿Qué ficha tuya cambiás por {tile}?', { tile: shown }));
   if (give) act('pick', { take, give });
 }
 
@@ -1720,23 +1772,27 @@ async function act(name, body) {
 async function doPlay() {
   if (!myTurn() || !S.pending.length) return;
   const ev = Game.evaluateMove(S.g.board, S.pending, moveOpts());
-  if (!ev.ok) { Fx.sound('error'); return toast(ev.error); }
+  if (!ev.ok) { Fx.sound('error'); return toast(tx(ev.error)); }
   const bad = badWords(ev), mode = dictMode();
-  if (bad.length && mode === 'strict') return Fx.sound('error'), toast(`${bad.join(', ')} no está${bad.length > 1 ? 'n' : ''} en el diccionario.`);
+  if (bad.length && mode === 'strict') return Fx.sound('error'), toast(tx(bad.length > 1 ? '{words} no están en el diccionario' : '{words} no está en el diccionario', { words: bad.join(', ') }) + '.');
   if (bad.length) {
-    const ok = await modal(`${badText(bad)}. ¿La jugás igual? Te la pueden rechazar.`,
-      [{ label: 'Revisar', value: false }, { label: `Jugar igual · ${ev.score} pts`, value: true, cls: 'primary' }]);
+    const ok = await modal(`${badText(bad)}. ${tx('¿La jugás igual? Te la pueden rechazar.')}`,
+      [{ label: tx('Revisar'), value: false }, { label: `${tx('Jugar igual')} · ${ev.score} pts`, value: true, cls: 'primary' }]);
     if (!ok || !myTurn()) return;
   }
   const cross = ev.words.filter((w) => !w.main).map((w) => w.word);
   if (mode === 'off' && cross.length) {
     const others = S.g.players.filter((_, i) => i !== S.g.you);
-    const who = others.length === 1 ? esc(others[0].name) + ' puede' : 'los demás pueden votar';
     const main = ev.words.filter((w) => w.main).map((w) => w.word);
+    const many = cross.length > 1;
+    const q = others.length === 1
+      ? tx(many ? '¿Existen todas? Si no, {name} puede rechazar la jugada y perdés el turno.' : '¿Existe? Si no, {name} puede rechazar la jugada y perdés el turno.', { name: esc(others[0].name) })
+      : tx(many ? '¿Existen todas? Si no, los demás pueden votar rechazar la jugada y perdés el turno.' : '¿Existe? Si no, los demás pueden votar rechazar la jugada y perdés el turno.');
     const ok = await modal(
-      `${main.length ? `Además de <b>${main.map(esc).join(', ')}</b>, tu` : 'Tu'} jugada forma ${cross.length > 1 ? 'estas palabras cruzadas' : 'esta palabra cruzada'} con fichas que ya estaban:` +
-        wordLinks(cross, 'cross') + `¿Existe${cross.length > 1 ? 'n todas' : ''}? Si no, ${who} rechazar la jugada y perdés el turno.`,
-      [{ label: 'Revisar', value: false }, { label: `Sí, jugar · ${ev.score} pts`, value: true, cls: 'primary' }]
+      (main.length ? tx(many ? 'Además de <b>{words}</b>, tu jugada forma estas palabras cruzadas con fichas que ya estaban:' : 'Además de <b>{words}</b>, tu jugada forma esta palabra cruzada con fichas que ya estaban:', { words: main.map(esc).join(', ') })
+        : tx(many ? 'Tu jugada forma estas palabras cruzadas con fichas que ya estaban:' : 'Tu jugada forma esta palabra cruzada con fichas que ya estaban:')) +
+        wordLinks(cross, 'cross') + q,
+      [{ label: tx('Revisar'), value: false }, { label: `${tx('Sí, jugar')} · ${ev.score} pts`, value: true, cls: 'primary' }]
     );
     if (!ok || !myTurn()) return;
   }
@@ -1765,14 +1821,14 @@ $('#controls').addEventListener('click', async (e) => {
     const res = await act('exchange', { letters });
     if (res) { S.exch = null; Fx.sound('shuffle'); render(); }
   } else if (a === 'pass') {
-    if (await confirmAsk('¿Pasar el turno sin jugar?', 'Pasar')) act('pass');
+    if (await confirmAsk(tx('¿Pasar el turno sin jugar?'), tx('Pasar'))) act('pass');
   } else if (a === 'challenge') {
     const lm = S.g.lastMove;
     const who = esc(S.g.players[lm.player].name);
     const n = S.g.players.length;
     if (n > 2) {
-      if (await confirmAsk(`¿Pedir que se rechace <b>${lm.words.map(esc).join(', ')}</b>? Se vota: con <b>${Game.rejectNeeded(n)} de ${n - 1}</b> votos (el tuyo ya cuenta), las fichas vuelven al atril de ${who}. La partida espera hasta un minuto.`, 'Pedir votación', 'danger')) act('challenge');
-    } else if (await confirmAsk(`¿Rechazar <b>${lm.words.map(esc).join(', ')}</b>? Las fichas vuelven al atril de ${who}, que pierde la jugada y los ${lm.score} puntos.`, 'Rechazar', 'danger')) act('challenge');
+      if (await confirmAsk(tx('¿Pedir que se rechace <b>{words}</b>? Se vota: con <b>{need} de {n}</b> votos (el tuyo ya cuenta), las fichas vuelven al atril de {name}. La partida espera hasta un minuto.', { words: lm.words.map(esc).join(', '), need: Game.rejectNeeded(n), n: n - 1, name: who }), tx('Pedir votación'), 'danger')) act('challenge');
+    } else if (await confirmAsk(tx('¿Rechazar <b>{words}</b>? Las fichas vuelven al atril de {name}, que pierde la jugada y los {pts} puntos.', { words: lm.words.map(esc).join(', '), name: who, pts: lm.score }), tx('Rechazar'), 'danger')) act('challenge');
   }
 });
 
@@ -1792,17 +1848,18 @@ function goTo(id) {
 // join / invite
 $('#joinBtn').onclick = async () => {
   const name = $('#joinName').value.trim();
-  if (!name) { $('#joinName').focus(); return toast('Poné tu nombre.'); }
+  if (!name) { $('#joinName').focus(); return toast(tx('Poné tu nombre.')); }
   saveName(name);
   joinRoom(name);
 };
 $('#joinName').onkeydown = (e) => { if (e.key === 'Enter') $('#joinBtn').click(); };
 $('#copyInvite').onclick = async () => {
-  try { await navigator.clipboard.writeText($('#inviteLink').value); toast('Link copiado.'); }
-  catch { $('#inviteLink').select(); toast('Copialo con Ctrl+C.'); }
+  try { await navigator.clipboard.writeText($('#inviteLink').value); toast(tx('Link copiado.')); }
+  catch { $('#inviteLink').select(); toast(tx('Copialo con Ctrl+C.')); }
 };
 $('#shareInvite').onclick = () => {
-  navigator.share({ title: 'Palabrazo', text: '¿Jugamos una partida de Palabrazo?', url: $('#inviteLink').value }).catch(() => {});
+  navigator.share({ title: brand(), text: tx('¿Jugamos una partida de {brand}?', { brand: brand() }), url: $('#inviteLink').value }).catch(() => {});
 };
 
+applyStatic();
 route();

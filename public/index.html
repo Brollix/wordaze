@@ -1,17 +1,17 @@
 <!DOCTYPE html>
-<html lang="es">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Palabrazo</title>
+<title>Wordaze</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect x='2' y='2' width='28' height='28' rx='6' fill='%23f3d9a4' stroke='%237a5a35' stroke-width='2'/><text x='16' y='23' font-size='18' font-family='Georgia' font-weight='700' text-anchor='middle' fill='%233b2a1a'>P</text></svg>">
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
 <header class="top">
-  <button id="menuBtn" class="btn menu-btn" aria-controls="panel" aria-expanded="false" hidden>☰ <span>Menú</span></button>
+  <button id="menuBtn" class="btn menu-btn" aria-controls="panel" aria-expanded="false" hidden>☰ <span data-i18n>Menú</span></button>
   <span id="netStatus" class="net"></span>
-  <button id="rulesBtn" class="btn rules-btn" aria-haspopup="dialog" aria-controls="rules" hidden>Reglas</button>
+  <button id="rulesBtn" class="btn rules-btn" aria-haspopup="dialog" aria-controls="rules" hidden data-i18n>Reglas</button>
   <button id="chatBtn" class="btn chat-btn" aria-controls="chat" aria-expanded="false" hidden>💬 Chat <span id="chatBadge" class="badge" hidden></span></button>
 </header>
 
@@ -19,22 +19,23 @@
   <!-- Home -->
   <section id="home" hidden>
     <div class="card hero">
-      <h1>Palabrazo</h1>
-      <p class="sub">Armá palabras en español con tus fichas. De 2 jugadores en adelante, cada uno desde su compu o celular.</p>
-      <label class="field">Tu nombre
-        <input id="homeName" maxlength="20" autocomplete="nickname" placeholder="Ej: Agus">
+      <h1 id="brand">Wordaze</h1>
+      <p class="sub" data-i18n>Armá palabras con tus fichas, en español o en inglés. De 2 jugadores en adelante, cada uno desde su compu o celular.</p>
+      <label class="field"><span data-i18n>Tu nombre</span>
+        <input id="homeName" maxlength="20" autocomplete="nickname" placeholder="Ej: Agus" data-i18n-attr="placeholder">
       </label>
-      <label class="field tight" for="homeCode">Código de la sala</label>
+      <label class="field tight" for="homeCode" data-i18n>Código de la sala</label>
       <div class="codejoin">
-        <input id="homeCode" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCD" aria-label="Código de la sala">
-        <button id="codeBtn" class="btn primary">Entrar</button>
+        <input id="homeCode" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCD" aria-label="Código de la sala" data-i18n-attr="aria-label">
+        <button id="codeBtn" class="btn primary" data-i18n>Entrar</button>
       </div>
       <div class="or"><span id="createOr">o armá una sala nueva</span></div>
       <button id="createBtn" class="btn big">Armar una sala</button>
-      <button id="homeRules" class="linkbtn home-rules" aria-haspopup="dialog" aria-controls="rules">¿Cómo se juega?</button>
+      <button id="homeRules" class="linkbtn home-rules" aria-haspopup="dialog" aria-controls="rules" data-i18n>¿Cómo se juega?</button>
+      <button id="homeLang" class="linkbtn home-rules"></button>
     </div>
     <div class="card" id="myGamesCard" hidden>
-      <h2>Tus partidas</h2>
+      <h2 data-i18n>Tus partidas</h2>
       <ul id="myGames" class="games"></ul>
     </div>
   </section>
@@ -44,31 +45,31 @@
     <div class="lobby">
       <div class="l-main">
         <div class="card room-head">
-          <div class="room-label">Código de la sala</div>
+          <div class="room-label" data-i18n>Código de la sala</div>
           <div id="roomCode" class="room-code"></div>
           <p id="roomGame" class="room-game" hidden></p>
-          <p class="muted">Pasales este link y entran directo, o que pongan el código en el inicio.</p>
-          <div class="linkbox"><input id="roomLink" readonly aria-label="Link de la sala"></div>
+          <p class="muted" data-i18n>Pasales este link y entran directo, o que pongan el código en el inicio.</p>
+          <div class="linkbox"><input id="roomLink" readonly aria-label="Link de la sala" data-i18n-attr="aria-label"></div>
           <div class="row center">
-            <button id="copyRoomLink" class="btn">Copiar link</button>
-            <button id="shareRoom" class="btn" hidden>Compartir…</button>
+            <button id="copyRoomLink" class="btn" data-i18n>Copiar link</button>
+            <button id="shareRoom" class="btn" hidden data-i18n>Compartir…</button>
           </div>
-          <p id="lockedNote" class="locked" hidden>🔒 Sala cerrada: no entra nadie más.</p>
+          <p id="lockedNote" class="locked" hidden data-i18n>🔒 Sala cerrada: no entra nadie más.</p>
         </div>
         <div id="lobbyJoin" class="card join" hidden>
-          <h2>Entrar a la sala</h2>
-          <label class="field">Tu nombre
+          <h2 data-i18n>Entrar a la sala</h2>
+          <label class="field"><span data-i18n>Tu nombre</span>
             <input id="lobbyName" maxlength="20" autocomplete="nickname">
           </label>
           <button id="lobbyJoinBtn" class="btn primary big">Entrar</button>
         </div>
         <div class="card">
-          <h2>Jugadores <span id="lobbyCount" class="count"></span></h2>
+          <h2><span data-i18n>Jugadores</span> <span id="lobbyCount" class="count"></span></h2>
           <button id="readyBtn" class="btn primary big" hidden></button>
           <div id="readyInfo" class="ready-info"></div>
           <div class="lscroll">
             <ul id="lobbyPlayers" class="lplayers"></ul>
-            <button id="addBotBtn" class="btn" hidden>🤖 Sumar un bot</button>
+            <button id="addBotBtn" class="btn" hidden data-i18n>🤖 Sumar un bot</button>
             <div id="pastGames" class="past" hidden></div>
           </div>
         </div>
@@ -76,7 +77,7 @@
       <div id="chatLobby"></div>
       <div class="l-cfg">
         <div class="card">
-          <h2>Configuración</h2>
+          <h2 data-i18n>Configuración</h2>
           <p id="cfgNote" class="muted cfg-note"></p>
           <div id="cfgForm" class="cfg"></div>
         </div>
@@ -90,28 +91,28 @@
       <div class="a-turn">
         <div id="players" class="players"></div>
         <div id="turnbar" class="turnbar"></div>
-        <button id="goal" class="goal" title="Ver cómo termina la partida"></button>
+        <button id="goal" class="goal" title="Ver cómo termina la partida" data-i18n-attr="title"></button>
         <div id="joinCard" class="card join" hidden>
           <h2 id="joinTitle">Te invitaron a jugar</h2>
           <p id="joinSub" class="muted"></p>
           <div id="joinForm">
-            <label class="field">Tu nombre
+            <label class="field"><span data-i18n>Tu nombre</span>
               <input id="joinName" maxlength="20" autocomplete="nickname">
             </label>
-            <button id="joinBtn" class="btn primary">Unirme</button>
+            <button id="joinBtn" class="btn primary" data-i18n>Unirme</button>
           </div>
         </div>
       </div>
       <div class="a-board">
         <div id="boardVp" class="board-vp">
-          <div id="board" class="board" aria-label="Tablero"></div>
+          <div id="board" class="board" aria-label="Tablero" data-i18n-attr="aria-label"></div>
         </div>
         <div class="boardbar">
           <div id="preview" class="preview"></div>
-          <div class="zoom" role="group" aria-label="Zoom del tablero">
-            <button class="zbtn" data-z="out" title="Alejar" aria-label="Alejar">&minus;</button>
-            <button class="zbtn" data-z="in" title="Acercar" aria-label="Acercar">+</button>
-            <button class="zbtn" data-z="fit" title="Ver el tablero entero" aria-label="Ver el tablero entero">&#x2922;</button>
+          <div class="zoom" role="group" aria-label="Zoom del tablero" data-i18n-attr="aria-label">
+            <button class="zbtn" data-z="out" title="Alejar" aria-label="Alejar" data-i18n-attr="title,aria-label">&minus;</button>
+            <button class="zbtn" data-z="in" title="Acercar" aria-label="Acercar" data-i18n-attr="title,aria-label">+</button>
+            <button class="zbtn" data-z="fit" title="Ver el tablero entero" aria-label="Ver el tablero entero" data-i18n-attr="title,aria-label">&#x2922;</button>
           </div>
         </div>
       </div>
@@ -123,26 +124,26 @@
       </div>
       <aside class="a-side">
         <div id="inviteCard" class="card" hidden>
-          <h2>Invitá a tu amiga</h2>
-          <p>Mandale este link. La partida arranca cuando se una.</p>
+          <h2 data-i18n>Invitá a tu amiga</h2>
+          <p data-i18n>Mandale este link. La partida arranca cuando se una.</p>
           <div class="linkbox"><input id="inviteLink" readonly></div>
           <div class="row">
-            <button id="copyInvite" class="btn">Copiar link</button>
-            <button id="shareInvite" class="btn" hidden>Compartir…</button>
+            <button id="copyInvite" class="btn" data-i18n>Copiar link</button>
+            <button id="shareInvite" class="btn" hidden data-i18n>Compartir…</button>
           </div>
         </div>
         <div id="lastCard" class="card" hidden>
-          <h2>Última jugada</h2>
+          <h2 data-i18n>Última jugada</h2>
           <div id="lastMove"></div>
         </div>
         <div id="chatGame">
           <div id="chat" class="card chat">
-            <div class="chat-head"><h2>Chat</h2><button id="chatSize" class="chat-size" aria-pressed="false">Agrandar</button><button id="chatClose" class="chat-close" aria-label="Cerrar el chat">✕</button></div>
+            <div class="chat-head"><h2>Chat</h2><button id="chatSize" class="chat-size" aria-pressed="false">Agrandar</button><button id="chatClose" class="chat-close" aria-label="Cerrar el chat" data-i18n-attr="aria-label">✕</button></div>
             <ol id="chatLog" class="log"></ol>
             <div id="chatTyping" class="typing" aria-live="off"></div>
             <form id="chatForm" class="chat-form" autocomplete="off">
-              <input id="chatText" maxlength="200" placeholder="Escribí algo…" aria-label="Mensaje" enterkeyhint="send">
-              <button class="btn primary" aria-label="Enviar">Enviar</button>
+              <input id="chatText" maxlength="200" placeholder="Escribí algo…" aria-label="Mensaje" data-i18n-attr="placeholder,aria-label" enterkeyhint="send">
+              <button class="btn primary" aria-label="Enviar" data-i18n data-i18n-attr="aria-label">Enviar</button>
             </form>
           </div>
         </div>
@@ -152,28 +153,29 @@
 
   <section id="missing" hidden>
     <div class="card hero">
-      <h1>No encontramos esa sala</h1>
-      <p>Revisá el código o el link, o armá una nueva.</p>
-      <a class="btn primary" href="#">Ir al inicio</a>
+      <h1 data-i18n>No encontramos esa sala</h1>
+      <p data-i18n>Revisá el código o el link, o armá una nueva.</p>
+      <a class="btn primary" href="#" data-i18n>Ir al inicio</a>
     </div>
   </section>
 </main>
 
 <div id="panelShade" class="panel-shade" hidden></div>
-<aside id="panel" class="panel" aria-label="Menú de la sala">
+<aside id="panel" class="panel" aria-label="Menú de la sala" data-i18n-attr="aria-label">
   <div class="card">
-    <div class="panel-head"><h2 id="roomInfo"></h2><button id="panelClose" class="panel-close" aria-label="Cerrar el menú">✕</button></div>
+    <div class="panel-head"><h2 id="roomInfo"></h2><button id="panelClose" class="panel-close" aria-label="Cerrar el menú" data-i18n-attr="aria-label">✕</button></div>
     <p id="roomSub" class="muted" hidden></p>
     <div class="panel-btns">
-      <button id="copyGameLink" class="btn">Copiar link</button>
-      <button id="panelRulesBtn" class="btn panel-rules" aria-haspopup="dialog" aria-controls="rules">Reglas</button>
+      <button id="copyGameLink" class="btn" data-i18n>Copiar link</button>
+      <button id="panelRulesBtn" class="btn panel-rules" aria-haspopup="dialog" aria-controls="rules" data-i18n>Reglas</button>
       <button id="soundBtn" class="btn" aria-pressed="true">🔊 Sonido: sí</button>
-      <a href="#" class="btn">← Volver al inicio</a>
+      <button id="langBtn" class="btn"></button>
+      <a href="#" class="btn" data-i18n>← Volver al inicio</a>
     </div>
   </div>
   <div id="panelDanger" class="card panel-btns" hidden>
     <button id="lockRoom" class="btn" hidden></button>
-    <button id="leaveRoom" class="btn danger" hidden>Salir de la sala</button>
+    <button id="leaveRoom" class="btn danger" hidden data-i18n>Salir de la sala</button>
   </div>
 </aside>
 <div id="chatShade" class="chat-shade" hidden></div>
@@ -181,12 +183,12 @@
 <div id="rules" class="modal rules" hidden>
   <div class="box" role="dialog" aria-modal="true" aria-labelledby="rulesTitle" tabindex="-1">
     <div class="rules-head">
-      <h2 id="rulesTitle">Reglas</h2>
-      <button id="rulesClose" class="rules-close" aria-label="Cerrar las reglas">✕</button>
+      <h2 id="rulesTitle" data-i18n>Reglas</h2>
+      <button id="rulesClose" class="rules-close" aria-label="Cerrar las reglas" data-i18n-attr="aria-label">✕</button>
     </div>
     <div id="rulesTabs" class="rules-tabs" role="tablist" hidden>
-      <button role="tab" data-tab="how" id="tabHow" aria-controls="howBody">Cómo se juega</button>
-      <button role="tab" data-tab="goal" id="tabGoal" aria-controls="goalBody">Cómo termina</button>
+      <button role="tab" data-tab="how" id="tabHow" aria-controls="howBody" data-i18n>Cómo se juega</button>
+      <button role="tab" data-tab="goal" id="tabGoal" aria-controls="goalBody" data-i18n>Cómo termina</button>
     </div>
     <div class="rules-body">
       <ul id="howBody" class="rule-grid">
@@ -194,11 +196,22 @@
         <li><b>Tu turno</b> Poné fichas en una sola fila o columna. La primera palabra pasa por la ★; las demás se conectan con lo que ya está. También podés cambiar fichas o pasar.</li>
         <li><b>Palabras cruzadas</b> Si una ficha queda pegada a otras, esa palabra también cuenta y tiene que existir.</li>
         <li><b>Puntos</b> <i class="sq dl">L×2</i> y <i class="sq tl">L×3</i> multiplican la letra; <i class="sq dp">P×2</i> y <i class="sq tp">P×3</i>, la palabra. Usar todas tus fichas suma un premio. El comodín vale 0; hay 2 o 4 por jugador, según la sala.</li>
-        <li><b>Qué vale</b> Palabras en español, conjugaciones, plurales y extranjerismos comunes como <i>rugby</i>. No valen nombres propios, marcas, siglas ni abreviaturas. Las tildes no cuentan.</li>
+        <li><b>Qué vale</b> Palabras del idioma de la sala (español o inglés), conjugaciones y plurales. En español, también extranjerismos comunes como <i>rugby</i>. No valen nombres propios, marcas, siglas ni abreviaturas. Las tildes no cuentan.</li>
         <li><b>Rechazar una jugada</b> Solo si el diccionario no está en estricto, y antes de la jugada siguiente. De a dos es directo; con más, se vota y hacen falta 2/3 de los demás. Quien jugó recupera las fichas y pierde el turno.</li>
         <li><b>Quién gana</b> El primero que llega al puntaje de la sala. Si antes se acaban las fichas, o pasan 3 turnos seguidos por jugador sin sumar, gana quien tenga más puntos, restando las fichas que le quedaron.</li>
         <li><b>Poderes</b> Si la sala los activa: cada punto te da experiencia y medio de maná ✨. Con experiencia subís de nivel y se abren poderes más fuertes; con maná los comprás. Pisar una casilla <i class="sq pw">⚡</i> te regala uno sorpresa (guardás hasta 2). Uno por turno, antes de jugar, sin gastar el turno. A quien recibe un ataque no se lo puede volver a atacar por una ronda.</li>
         <li><b>Controles</b> Arrastrá las fichas, o tocá una y después la casilla. Pellizcá o usá la rueda para el zoom. En compu se juega también con el teclado: las flechas mueven el cursor por el tablero, escribís las letras, Espacio cambia → / ↓, Retroceso o Supr sacan una ficha, Enter juega, Esc recoge todo y + o − hacen zoom. Con click derecho sacás una ficha que pusiste.</li>
+      </ul>
+      <ul id="howBodyEn" class="rule-grid" lang="en" hidden>
+        <li><b>Getting started</b> One person creates the room and shares the link or the code. It starts when 75% have tapped <b>I'm ready</b>. You can join a game already under way. Whoever creates the room can add bots 🤖, which are always ready.</li>
+        <li><b>Your turn</b> Place tiles in a single row or column. The first word goes through the ★; the rest connect to what's already there. You can also swap tiles or pass.</li>
+        <li><b>Crossing words</b> If a tile touches others, that word counts too and has to exist.</li>
+        <li><b>Points</b> <i class="sq dl">L×2</i> and <i class="sq tl">L×3</i> multiply the letter; <i class="sq dp">W×2</i> and <i class="sq tp">W×3</i>, the word. Using all your tiles adds a bonus. Blanks are worth 0; there are 2 or 4 per player, depending on the room.</li>
+        <li><b>What counts</b> Words in the room's language (English or Spanish), including plurals and verb forms. No proper nouns, brands, acronyms or abbreviations. Accents don't matter.</li>
+        <li><b>Rejecting a move</b> Only if the dictionary isn't strict, and before the next move. With two players it's direct; with more, there's a vote and 2/3 of the others are needed. Whoever played gets their tiles back and loses the turn.</li>
+        <li><b>Who wins</b> The first to reach the room's score. If the tiles run out first, or there are 3 turns in a row per player without points, the most points wins, minus the tiles left on each rack.</li>
+        <li><b>Powers</b> If the room turns them on: every point gives you experience and half a point of mana ✨. Experience levels you up and unlocks stronger powers; mana buys them. Landing on a <i class="sq pw">⚡</i> square gives you a surprise one (you can keep up to 2). One per turn, before you play, without using up your turn. Someone who was just attacked can't be attacked again for a round.</li>
+        <li><b>Controls</b> Drag the tiles, or tap one and then a square. Pinch or use the wheel to zoom. On a computer you can also play with the keyboard: the arrows move the cursor around the board, you type the letters, Space switches → / ↓, Backspace or Delete take a tile back, Enter plays, Esc recalls everything and + or − zoom. Right-click takes back a tile you placed.</li>
       </ul>
       <div id="goalBody" hidden></div>
     </div>
@@ -215,6 +228,7 @@
 
 <script src="/game.js"></script>
 <script src="/fx.js"></script>
+<script src="/i18n.js"></script>
 <script src="/app.js"></script>
 </body>
 </html>
