@@ -1,4 +1,4 @@
-# Deploys Palabrazo to Cloud Run. Usage:  .\deploy.ps1 -Project MY_PROJECT
+# Deploys Wordaze to Cloud Run. Usage:  .\deploy.ps1 -Project MY_PROJECT
 param(
   [Parameter(Mandatory = $true)][string]$Project,
   [string]$Region = 'us-central1'

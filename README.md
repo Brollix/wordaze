@@ -1,32 +1,33 @@
-# Palabrazo
+# Wordaze
 
-Un juego de palabras en castellano, online y multijugador, en un tablero sin bordes.
+An online multiplayer word game on an endless board, in English or Spanish.
 
-**Jugá acá: https://palabrazo-995514334005.us-central1.run.app**
+**Play here: https://palabrazo-995514334005.us-central1.run.app**
 
-Armá una sala, pasá el link o su código de 4 letras y jueguen desde cualquier navegador. No hace falta crearse una cuenta ni instalar nada. Por dentro es Node.js y JavaScript, sin dependencias de npm ni paso de compilación.
+Create a room, share the link or its 4-letter code, and play from any browser. No account and nothing to install. Under the hood it is Node.js and plain JavaScript, with no npm dependencies and no build step.
 
-![Una partida en juego](docs/game.png)
+![A game in progress](docs/game.png)
 
-## Qué tiene
+## What it has
 
-- **Tablero infinito.** Crece a medida que se juega, y se arrastra y se hace zoom. Las casillas de premio se repiten para todos lados.
-- **Sin límite de jugadores.** La bolsa se arma según cuántos son y el puntaje para ganar, a partir de partidas simuladas.
-- **Salas.** Quien arma la sala elige el puntaje para ganar, cuántas fichas hay en el atril, el tiempo por turno, los comodines (2 o 4 por jugador), el premio por usar todas las fichas y qué tan estricto es el diccionario. También puede sumar bots 🤖, que juegan desde el servidor. Hay tres niveles de bot según cuántas palabras conocen: 3.000, 8.000 (más o menos las que usa un adulto promedio) o 20.000. La partida arranca cuando está listo el 75% de la gente conectada. Al terminar vuelven todos a la misma sala, con el mismo código y las partidas ganadas hasta ahora.
-- **Se puede entrar tarde.** Quien llega con la partida empezada juega desde el turno siguiente, con 0 puntos. Quien armó la sala puede cerrarla.
-- **Ves jugar a los demás.** Las fichas que alguien está poniendo aparecen dadas vuelta en el tablero de todos.
-- **Chat y reacciones.** Los mensajes y las jugadas van en el mismo lugar, y a todo se le puede poner un emoji.
-- **Un diccionario de verdad.** 823.958 formas de palabras en castellano: conjugaciones (con voseo), pronombres pegados, plurales, diminutivos y préstamos comunes. Quedan afuera siglas, marcas y abreviaturas. Mirá [de dónde salen las palabras](dict/README.md).
-- **Palabras cruzadas revisadas.** Cada palabra que forma una jugada se marca y se revisa antes de jugarla.
-- **Rechazar una jugada.** Si el diccionario no es estricto, se puede rechazar la última jugada. Entre dos es al toque. Con más jugadores, tienen que votar 2/3 de los demás.
-- **Reglas a mano.** Un botón las abre encima del juego, junto con cómo termina la partida actual.
-- **Anda en el celu.** Se arrastran las fichas y se hace zoom con dos dedos.
-- **Con teclado.** En el tablero te movés con las flechas y escribís las letras.
-- **Poderes, si la sala quiere.** Es una opción que viene apagada. Los puntos que hacés cargan *maná* y experiencia; al subir de nivel se desbloquean poderes más fuertes, que se compran con maná o se ganan tapando una casilla ⚡. Algunos te ayudan (duplicar tu palabra, elegir fichas de la bolsa, convertir una ficha en comodín) y otros le pegan a un rival (congelarle el turno, robarle una ficha, tirar una piedra en el tablero, cobrarle la mitad de su próxima palabra). A quien acaban de atacar no lo pueden volver a atacar hasta que juegue.
-- **Sonido y movimiento.** Las fichas se deslizan a su lugar, los puntajes suben contando, los puntos de cada jugada salen del tablero y el zoom es suave. Los sonidos se generan en el navegador, sin archivos de audio, y se apagan desde el menú. Las animaciones respetan la opción del sistema de *reducir movimiento*.
+- **Two languages.** The site reads in English or Spanish (🌐 button), and each room plays in its own language: the dictionary, the tiles and the bots follow the room, while every player reads the chat and the moves in their own language. In Spanish the game is called *Palabrazo*.
+- **An endless board.** It grows as you play, and you can drag it and zoom. The bonus squares repeat in every direction.
+- **No player limit.** The bag is sized for the number of players and the target score, based on simulated games.
+- **Rooms.** Whoever creates the room picks the language, the score to win, the rack size, the time per turn, the blanks (2 or 4 per player), the bonus for using all your tiles and how strict the dictionary is. They can also add bots 🤖, which play on the server. There are three bot levels by how many words they know: 3,000, 8,000 (about what an average adult uses) or 20,000. The game starts when 75% of the people connected are ready. When it ends everyone goes back to the same room, with the same code and the wins so far.
+- **Join late.** Whoever arrives mid-game plays from the next turn, starting at 0 points. The host can close the room.
+- **Watch the others play.** The tiles someone is placing show face down on everyone's board.
+- **Chat and reactions.** Messages and moves share one feed, and anything can get an emoji.
+- **Real dictionaries.** English: the ENABLE word-game list, 172,823 words. Spanish: 823,958 word forms, with conjugations (voseo included), attached pronouns, plurals, diminutives and common loanwords. No acronyms, brands or abbreviations in either. See [where the words come from](dict/README.md).
+- **Cross words checked.** Every word a move forms is highlighted and checked before you play it.
+- **Reject a move.** If the dictionary is not strict, the last move can be rejected. With two players it is immediate; with more, 2/3 of the others have to vote for it.
+- **Rules at hand.** A button opens them over the game, along with how the current game ends.
+- **Works on phones.** Drag the tiles and pinch to zoom.
+- **Keyboard play.** Move around the board with the arrow keys and type the letters.
+- **Powers, if the room wants them.** An option that starts off. The points you score charge *mana* and experience; leveling up unlocks stronger powers, bought with mana or won by covering a ⚡ square. Some help you (double your word, pick tiles from the bag, turn a tile into a blank) and some hit a rival (freeze their turn, steal a tile, drop a rock on the board, tax half of their next word). Someone who was just attacked can't be attacked again until they play.
+- **Sound and motion.** Tiles slide into place, scores count up, each move's points float off the board and zoom is smooth. The sounds are made in the browser, with no audio files, and can be turned off from the menu. Animations follow the system's *reduce motion* setting.
 
-![La tienda de poderes en medio de una partida](docs/powers.png)
+![The powers shop in the middle of a game](docs/powers.png)
 
-![La sala, donde se eligen las opciones](docs/lobby.png)
+![The room, where the options are chosen](docs/lobby.png)
 
-<img src="docs/phone.png" alt="La misma partida en un celular" width="300">
+<img src="docs/phone.png" alt="The same game on a phone" width="300">

@@ -1,7 +1,7 @@
 {
-  "name": "palabrazo",
+  "name": "wordaze",
   "version": "1.0.0",
-  "description": "Online multiplayer word game in Spanish, on an endless board",
+  "description": "Online multiplayer word game in English and Spanish, on an endless board",
   "main": "server.js",
   "private": true,
   "scripts": {
